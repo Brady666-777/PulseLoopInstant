@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Phase 2: BLE permissions -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>
+
+    <!-- Android 12+ BLE permissions -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+
+    <!-- Location permission required for BLE scanning on Android < 12 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Coach weather context (iOS #65d) only needs city-level precision; declared explicitly
+         even though ACCESS_FINE_LOCATION above already implies it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Phase 7: Notifications for coach check-ins (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Phase 9 (iOS #96 stage A): barcode scanner. The scanner screen falls back to a
+         message when the permission is denied or no camera exists (iOS
+         BarcodeScannerSheet.swift:20-39), so the camera is NOT required. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
+    <!-- Phase 4+: Foreground service for workout. Android 14+ requires the "health" foreground
+         service type to be paired with at least one of ACTIVITY_RECOGNITION/BODY_SENSORS/
+         HIGH_SAMPLING_RATE_SENSORS or startForeground() throws SecurityException — this was
+         missing entirely, so every workout start crashed on API 34+. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <!-- GPS workouts (#139): a location-type foreground service keeps "while using the app"
+         location flowing with the screen off, so no background-location grant is needed. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
+    <!-- Self-update: fetch the GitHub release manifest/APK and install it -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Phase 8: Health Connect export (write-only). Exactly the Phase 1–4 data types from
+         docs/health-connect-integration.md — Phase 5 types (blood pressure, glucose, respiratory
+         rate, VO2max, resting HR, nutrition) - the Phase 5 "beyond iOS" types, added in Phase 5 so the
+         first permission sheet stayed narrow. READ_STEPS below is the one exception: it supports
+         the optional phone step source, and users on the default "Ring" source never see the
+         Health Connect read prompt and never trigger a read. -->
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+    <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <!-- Singular on purpose: the official docs note WRITE_EXERCISE_ROUTE is singular while
+         READ_EXERCISE_ROUTES is plural. -->
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE_ROUTE" />
+    <!-- Phase 5 (beyond iOS). Verbatim values of HealthPermission.WRITE_* (1.1.0 AAR). -->
+    <uses-permission android:name="android.permission.health.WRITE_BLOOD_PRESSURE" />
+    <uses-permission android:name="android.permission.health.WRITE_BLOOD_GLUCOSE" />
+    <uses-permission android:name="android.permission.health.WRITE_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_VO2_MAX" />
+    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
+    <!-- Phone step source (fork feature): the only Health Connect READ permission the app
+         requests, and only when the user opts into "Phone" as their step source. Default
+         ("Ring") users never trigger a read and never see the prompt. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+
+    <application
+        android:name=".PulseLoopApplication"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:localeConfig="@xml/locales_config"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Strava OAuth redirect: captures pulseloop://localhost/strava-auth?code=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pulseloop" android:host="localhost" android:pathPrefix="/strava-auth" />
+            </intent-filter>
+        </activity>
+
+        <!-- FileProvider for diagnostics export -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Quiet hours Bedtime/DND mode (issue #83): records Mode transitions as they happen.
+             Disabled until the user opts in (ZenModeListener.setEnabled), so the app is not
+             listed under Notification access otherwise; it filters out every notification type
+             and only uses onInterruptionFilterChanged. -->
+        <service
+            android:name=".settings.ZenModeListener"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|ongoing|silent" />
+        </service>
+
+        <!-- Phase 6: Workout foreground service -->
+        <service
+            android:name=".service.WorkoutForegroundService"
+            android:foregroundServiceType="health|location"
+            android:exported="false" />
+
+        <!-- Home-screen widgets (iOS #44): three Glance app widgets + the shared configure
+             activity for the two configurable ones. -->
+        <receiver
+            android:name=".widgets.PulseActivityWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_activity_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_activity_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.PulseMetricWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_metric_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_metric_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.PulseDualMetricWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_dual_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_dual_info" />
+        </receiver>
+
+        <activity
+            android:name=".widgets.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Phase 8: Health Connect rationale — target of the "privacy policy" link in the
+             permission sheet, mandatory for apps requesting health data types (official
+             get-started guide). Pre-34 fires ACTION_SHOW_PERMISSIONS_RATIONALE at the activity;
+             API 34+ reaches the alias via VIEW_PERMISSION_USAGE + HEALTH_PERMISSIONS, guarded
+             by START_VIEW_PERMISSION_USAGE. In-app rationale only, no hosted URL (Gadgetbridge
+             precedent). -->
+        <activity
+            android:name=".health.HealthConnectRationaleActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".health.ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".health.HealthConnectRationaleActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            tools:targetApi="34">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+
+    <!-- Health Connect: provider app (the separate APK on API < 34) plus the rationale action,
+         so the permission sheet's privacy-policy link resolves to our activity. -->
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+        <intent>
+            <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+        </intent>
+    </queries>
+</manifest>
