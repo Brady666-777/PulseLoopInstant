@@ -43,9 +43,15 @@
     <string name="label_with_seconds">%1$s %2$ds</string>
     <string name="vitals_measuring_seconds">Measuring… %1$ds</string>
     <string name="vitals_measure">Measure</string>
+    <string name="vitals_caption_hr_live">Keep still — live HR: %1$d bpm…</string>
+    <string name="vitals_caption_spo2_live">Keep still — live SpO₂: %1$d%%…</string>
     <string name="vitals_fail_disconnected">The ring disconnected during measurement.</string>
     <string name="vitals_fail_not_worn">The ring isn\'t detecting your finger. Put it on snugly, then try again.</string>
     <string name="vitals_fail_generic">Couldn\'t get a steady reading. Keep the ring snug and your hand still, then try again.</string>
+    <string name="vitals_done_hr">Heart rate measured: %1$d bpm · Saved</string>
+    <string name="vitals_done_spo2">SpO₂ measured: %1$d%% · Saved</string>
+    <string name="vitals_done_generic">Measurement complete · Saved</string>
+    <string name="vitals_refused_workout">Workout tracking is using the HR sensor — check live HR on the Record screen.</string>
     <string name="unit_mmhg">mmHg</string>
     <string name="action_back">Back</string>
     <string name="action_previous">Previous</string>
@@ -89,7 +95,7 @@
     <string name="metric_blood_sugar">Blood sugar</string>
     <string name="explainer_hr">Resting heart rate reflects how hard your heart works at rest. A typical adult range is 60–100 bpm; fitness, medication, caffeine, and stress all shift it.</string>
     <string name="explainer_spo2" formatted="false">Blood oxygen (SpO₂) is the percentage of oxygen your blood carries. 95–100% is normal; altitude and lung conditions can lower it.</string>
-    <string name="explainer_hrv">Heart-rate variability is the variation between beats. It\'s highly individual, so we track it against your personal baseline rather than a universal cutoff.</string>
+    <string name="explainer_hrv">Heart-rate variability measures beat-to-beat timing differences: SDNN tracks overall rhythm spread (stored by ring history &amp; Raw PPG spot checks), while RMSSD reflects beat-to-beat vagal recovery. It\'s highly individual, so track trends against your personal baseline.</string>
     <string name="explainer_bp">Blood pressure is systolic over diastolic (mmHg). The category is the worse of the two. A ring estimate is not a substitute for a cuff.</string>
     <string name="explainer_stress">A device wellness score from 0–100 based on heart-rate patterns. Lower is calmer. It\'s an estimate, not a medical stress measure.</string>
     <string name="explainer_fatigue">A device wellness score from 0–100 estimating tiredness. Higher means more fatigue. It\'s a ring estimate, not a clinical scale.</string>
@@ -1341,6 +1347,15 @@
     <string name="raw_ppg_metric_hr">Interp. HR</string>
     <string name="raw_ppg_metric_rmssd">RMSSD</string>
     <string name="raw_ppg_metric_sdnn">SDNN</string>
+    <string name="raw_ppg_metric_hr_hint">Avg BPM</string>
+    <string name="raw_ppg_metric_rmssd_hint">Recovery · Vagal</string>
+    <string name="raw_ppg_metric_sdnn_hint">Overall HRV</string>
+    <string name="raw_ppg_info_desc">Metric guide</string>
+    <string name="raw_ppg_guide_title">Metrics &amp; Sensor Guide</string>
+    <string name="raw_ppg_guide_hr">• Interp. HR: Average beats per minute (bpm) from sub-sample parabolic peak interpolation on the 25 Hz green pulse wave.</string>
+    <string name="raw_ppg_guide_rmssd">• RMSSD: Root mean square of successive beat-to-beat differences (ms). Reflects parasympathetic (vagal) recovery — higher steady resting values generally mean better relaxation.</string>
+    <string name="raw_ppg_guide_sdnn">• SDNN: Standard deviation of all valid beat intervals (ms), reflecting overall autonomic variability. Saved to the main HRV log to stay consistent with the ring\'s built-in history.</string>
+    <string name="raw_ppg_guide_sqi_led">• SQI &amp; Green LED: SQI scores Green–IR waveform correlation (≥ 0.85 = steady). 940 nm IR light is invisible to the naked eye but streams alongside green LED for motion filtering.</string>
     <string name="raw_ppg_stop_and_settle">Stop &amp; Save</string>
     <string name="raw_ppg_done">Done</string>
 </resources>

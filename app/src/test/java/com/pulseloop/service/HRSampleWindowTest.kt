@@ -78,7 +78,9 @@ class HRSampleWindowTest {
         f.advance(1_000)
         assertFalse("within the contact gap", f.window.contactLost())
         f.advance(8_500)
-        assertTrue("more than 8s since the last sample", f.window.contactLost())
+        assertFalse("8.5s is still within the 12s burst tolerance", f.window.contactLost())
+        f.advance(4_000)
+        assertTrue("more than 12s since the last sample", f.window.contactLost())
     }
 
     @Test
@@ -134,6 +136,24 @@ class HRSampleWindowTest {
         assertFalse("still inside the ring's 4-6s burst gap", f.window.contactLost())
         f.now = 22_100; f.window.collect(46)
         assertFalse(f.window.contactLost())
+    }
+
+    /**
+     * Smart Ring 9676 (YCBT FW 1.18) captured an 8.084 s inter-burst silence between its first
+     * 3-sample burst and its second burst + `04 0e` completion. At the old 8 s threshold that
+     * aborted valid measurements mid-run.
+     */
+    @Test
+    fun `an 8_1s burst pause is not mistaken for lost contact`() {
+        val f = Fixture()
+        f.window.begin()
+        f.now = 9_400; f.window.collect(67)
+        f.now = 10_400; f.window.collect(67)
+        f.now = 11_400; f.window.collect(67)
+        f.now = 19_500 // 8.1s after last sample
+        assertFalse("8.1s inter-burst silence must not abort the run", f.window.contactLost())
+        f.now = 23_500 // > 12s after last sample
+        assertTrue("genuine >12s drop still triggers contactLost", f.window.contactLost())
     }
 
     // MARK: - The ring's own choice (issue #59, RC-3 read-back)

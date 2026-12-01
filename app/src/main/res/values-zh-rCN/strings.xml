@@ -38,9 +38,15 @@
     <string name="label_with_seconds">%1$s %2$d 秒</string>
     <string name="vitals_measuring_seconds">正在测量… %1$d 秒</string>
     <string name="vitals_measure">测量</string>
+    <string name="vitals_caption_hr_live">请保持静止 — 实时心率：%1$d bpm…</string>
+    <string name="vitals_caption_spo2_live">请保持静止 — 实时血氧：%1$d%%…</string>
     <string name="vitals_fail_disconnected">测量期间戒指连接断开。</string>
     <string name="vitals_fail_not_worn">戒指未检测到佩戴状态。请戴紧贴合手指后重试。</string>
     <string name="vitals_fail_generic">未能获取稳定读数。请保持戒指贴合且手部静止后重试。</string>
+    <string name="vitals_done_hr">心率测量完成：%1$d bpm · 已保存</string>
+    <string name="vitals_done_spo2">血氧测量完成：%1$d%% · 已保存</string>
+    <string name="vitals_done_generic">测量完成 · 已保存</string>
+    <string name="vitals_refused_workout">运动监测正在占用心率传感器，请在运动记录页查看实时心率。</string>
     <string name="unit_mmhg">mmHg</string>
     <string name="action_back">返回</string>
     <string name="action_previous">上一项</string>
@@ -84,7 +90,7 @@
     <string name="metric_blood_sugar">血糖</string>
     <string name="explainer_hr">静息心率反映心脏在安静状态下的工作负荷。成人通常范围为 60–100 bpm；体能训练、药物、咖啡因和压力均会影响该数值。</string>
     <string name="explainer_spo2" formatted="false">血氧饱和度（SpO₂）表示血液携带氧气的百分比。95–100% 为正常范围；高海拔及肺部状况可能会使其偏低。</string>
-    <string name="explainer_hrv">心率变异性（HRV）衡量每次心跳之间的微小时间差异。其个体差异较大，因此我们对照您的个人基线而非通用阈值进行追踪。</string>
+    <string name="explainer_hrv">心率变异性（HRV）衡量每次心跳之间的微小时间差异：SDNN 反映整段心搏的总体波动（戒指历史与 Raw PPG 点测均按此口径写入主库），RMSSD 侧重相邻两跳变化与副交感恢复状态。个体差异较大，建议对照个人基线观察趋势。</string>
     <string name="explainer_bp">血压以收缩压/舒张压（mmHg）表示，分级取两者中较高者。戒指估算不能替代袖带血压计。</string>
     <string name="explainer_stress">设备基于心率节律计算的 0–100 健康评分，数值越低越放松。此为健康估算，并非临床压力测量。</string>
     <string name="explainer_fatigue">设备估算疲劳程度的 0–100 健康评分，数值越高表示越疲劳。此为戒指估算值，并非临床量表。</string>
@@ -1332,6 +1338,15 @@
     <string name="raw_ppg_metric_hr">插值 HR</string>
     <string name="raw_ppg_metric_rmssd">RMSSD</string>
     <string name="raw_ppg_metric_sdnn">SDNN</string>
+    <string name="raw_ppg_metric_hr_hint">平均心率</string>
+    <string name="raw_ppg_metric_rmssd_hint">副交感 · 恢复</string>
+    <string name="raw_ppg_metric_sdnn_hint">总体节律波动</string>
+    <string name="raw_ppg_info_desc">指标说明</string>
+    <string name="raw_ppg_guide_title">指标与灯光说明</string>
+    <string name="raw_ppg_guide_hr">• 插值 HR：对 25 Hz 绿光脉搏波峰做抛物线亚采样插值得到的平均心率（bpm）。</string>
+    <string name="raw_ppg_guide_rmssd">• RMSSD：相邻两次心跳间隔差值的均方根（ms），主要反映副交感神经活性与短期放松/恢复能力；安静平稳时越高通常越放松。</string>
+    <string name="raw_ppg_guide_sdnn">• SDNN：窗口内全部有效心搏间隔的标准差（ms），反映整体自主神经调节波动；结算时主库 HRV 优先保存 SDNN（与戒指日常记录口径一致）。</string>
+    <string name="raw_ppg_guide_sqi_led">• SQI 与绿光：SQI 为绿光与红外光（IR）波形一致性评分（≥ 0.85 为平稳）。940 nm 红外光肉眼不可见但已在后台同步参与去噪，因此肉眼和波形图只看到绿光属正常现象。</string>
     <string name="raw_ppg_stop_and_settle">停止测量并结算</string>
     <string name="raw_ppg_done">完成</string>
 </resources>

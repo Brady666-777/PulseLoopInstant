@@ -285,6 +285,12 @@ class PairingMatchingTest {
     }
 
     @Test
+    fun `smarthealth colmi gates fatigue behind support bitmap`() {
+        assertFalse(WearableCapability.FATIGUE in ColmiSmartHealthCoordinator.capabilities)
+        assertTrue(WearableCapability.FATIGUE in ColmiSmartHealthCoordinator.bitmapGatedCapabilities)
+    }
+
+    @Test
     fun `ycbt names resolve to exact catalog models`() {
         assertEquals("tk5", WearableModel.modelForAdvertisedName("TK5 24AA")?.id)
         assertEquals("colmi-smarthealth", WearableModel.modelForAdvertisedName("R99 54DC")?.id)

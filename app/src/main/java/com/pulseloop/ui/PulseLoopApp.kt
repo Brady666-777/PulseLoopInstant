@@ -54,6 +54,12 @@ import dev.chrisbanes.haze.rememberHazeState
  *  Long enough that a quick app-switch (glance at a notification) doesn't thrash the connection. */
 private const val BACKGROUND_DISCONNECT_GRACE_MS = 45_000L
 
+internal fun shouldDisconnectOnBackgroundTick(
+    workoutActive: Boolean,
+    measuringSpot: Boolean,
+    rawPpgActive: Boolean,
+): Boolean = !workoutActive && !measuringSpot && !rawPpgActive
+
 /**
  * Root composable — ported from PulseLoopApp.swift + RootViews.swift.
  * Wires BLE, persistence, coach, and all ViewModels at app startup.
@@ -73,6 +79,7 @@ fun PulseLoopApp() {
         val bleClient = services.bleClient
         val apiKeyStore = services.apiKeyStore
         val coordinator = services.coordinator
+        val rawPpgController = services.rawPpgController
         val liveWorkout = services.liveWorkout
         val persistence = services.persistence
         val batteryAlerts = services.batteryAlerts
@@ -264,10 +271,24 @@ fun PulseLoopApp() {
                         if (liveWorkout.state.value.activeSession != null) return@LifecycleEventObserver
                         bgDisconnectJob?.cancel()
                         // Default dispatcher so the timer fires while backgrounded (a UI-frame
-                        // clock would stall until the next foreground frame).
+                        // clock would stall until the next foreground frame). Hold off disconnecting
+                        // while any spot check or Raw PPG stream is active so locking the screen
+                        // doesn't abort an in-progress measurement, then drop the link on the next
+                        // idle grace tick after it finishes.
                         bgDisconnectJob = bgDisconnectScope.launch(Dispatchers.Default) {
-                            delay(BACKGROUND_DISCONNECT_GRACE_MS)
-                            if (liveWorkout.state.value.activeSession == null) bleClient.disconnect()
+                            while (true) {
+                                delay(BACKGROUND_DISCONNECT_GRACE_MS)
+                                val workoutActive = liveWorkout.state.value.activeSession != null
+                                if (workoutActive) return@launch
+                                val measuringSpot = coordinator.isMeasuringAny
+                                val rawPpgActive = rawPpgController.state.value.let {
+                                    it.isStreaming || it.activeConsumerCount > 0
+                                }
+                                if (shouldDisconnectOnBackgroundTick(workoutActive, measuringSpot, rawPpgActive)) {
+                                    bleClient.disconnect()
+                                    return@launch
+                                }
+                            }
                         }
                     }
                     else -> {}

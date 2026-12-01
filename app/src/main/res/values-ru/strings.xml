@@ -35,9 +35,15 @@
     <string name="label_with_seconds">%1$s %2$d с</string>
     <string name="vitals_measuring_seconds">Измерение… %1$d с</string>
     <string name="vitals_measure">Измерить</string>
+    <string name="vitals_caption_hr_live">Не двигайтесь — текущий пульс: %1$d уд/мин…</string>
+    <string name="vitals_caption_spo2_live">Не двигайтесь — текущий SpO₂: %1$d%%…</string>
     <string name="vitals_fail_disconnected">Кольцо отключилось во время измерения.</string>
     <string name="vitals_fail_not_worn">Кольцо не чувствует палец. Наденьте его плотнее и попробуйте снова.</string>
     <string name="vitals_fail_generic">Не удалось получить стабильное значение. Наденьте кольцо плотнее, держите руку неподвижно и попробуйте снова.</string>
+    <string name="vitals_done_hr">Пульс измерен: %1$d уд/мин · Сохранено</string>
+    <string name="vitals_done_spo2">SpO₂ измерен: %1$d%% · Сохранено</string>
+    <string name="vitals_done_generic">Измерение завершено · Сохранено</string>
+    <string name="vitals_refused_workout">Датчик пульса занят тренировкой — смотрите пульс на экране записи.</string>
     <string name="unit_mmhg">мм рт. ст.</string>
     <string name="action_back">Назад</string>
     <string name="action_previous">Назад</string>
@@ -83,7 +89,7 @@
     <string name="metric_blood_sugar">Сахар в крови</string>
     <string name="explainer_hr">Пульс в покое показывает, насколько интенсивно работает сердце в состоянии отдыха. Обычный диапазон для взрослых — 60–100 уд/мин; на него влияют тренированность, лекарства, кофеин и стресс.</string>
     <string name="explainer_spo2" formatted="false">Кислород в крови (SpO₂) — процент насыщения крови кислородом. Норма — 95–100%; высота над уровнем моря и заболевания лёгких могут его снижать.</string>
-    <string name="explainer_hrv">Вариабельность пульса (ВСР) — разброс интервалов между ударами сердца. Она очень индивидуальна, поэтому мы сравниваем её с вашей личной нормой, а не с общим порогом.</string>
+    <string name="explainer_hrv">Вариабельность пульса (ВСР) отражает разницу интервалов между ударами: SDNN показывает общий разброс ритма (сохраняется из истории кольца и Raw PPG), а RMSSD — быстрые колебания и парасимпатическое восстановление. Значения индивидуальны, поэтому ориентируйтесь на личный базовый уровень.</string>
     <string name="explainer_bp">Давление записывается как систолическое/диастолическое (мм рт. ст.). Категория определяется по худшему из двух значений. Оценка с кольца не заменяет тонометр.</string>
     <string name="explainer_stress">Оценка самочувствия от 0 до 100 на основе характера пульса. Чем ниже, тем спокойнее. Это оценка, а не медицинское измерение стресса.</string>
     <string name="explainer_fatigue">Оценка утомления от 0 до 100. Чем выше, тем сильнее усталость. Это оценка кольца, а не клиническая шкала.</string>
@@ -1385,6 +1391,15 @@
     <string name="raw_ppg_metric_hr">Интерп. ЧСС</string>
     <string name="raw_ppg_metric_rmssd">RMSSD</string>
     <string name="raw_ppg_metric_sdnn">SDNN</string>
+    <string name="raw_ppg_metric_hr_hint">Средняя ЧСС</string>
+    <string name="raw_ppg_metric_rmssd_hint">Восстановление</string>
+    <string name="raw_ppg_metric_sdnn_hint">Общий разброс</string>
+    <string name="raw_ppg_info_desc">Справка</string>
+    <string name="raw_ppg_guide_title">Пояснение показателей и датчика</string>
+    <string name="raw_ppg_guide_hr">• Интерп. ЧСС: средний пульс (уд/мин), вычисленный с параболической интерполяцией пиков 25 Гц зелёного PPG.</string>
+    <string name="raw_ppg_guide_rmssd">• RMSSD: корень из среднего квадрата разностей соседних интервалов (мс). Отражает тонус блуждающего нерва и восстановление.</string>
+    <string name="raw_ppg_guide_sdnn">• SDNN: стандартное отклонение всех валидных интервалов (мс), общая вариабельность ритма. Сохраняется в основной журнал ВСР для совместимости с историей кольца.</string>
+    <string name="raw_ppg_guide_sqi_led">• SQI и зелёный свет: SQI оценивает совпадение зелёного и ИК-каналов (≥ 0.85 — стабильно). ИК-излучение (940 нм) невидимо глазом, но работает в фоне для подавления артефактов движения.</string>
     <string name="raw_ppg_stop_and_settle">Остановить и сохранить</string>
     <string name="raw_ppg_done">Готово</string>
 </resources>

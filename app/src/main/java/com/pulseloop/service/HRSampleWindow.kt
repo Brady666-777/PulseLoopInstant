@@ -65,12 +65,12 @@ class HRSampleWindow(private val clock: () -> Long = System::currentTimeMillis) 
      *
      * Sized for the burstiest cadence we've measured, not the average one: the #59 ring emits
      * samples in bursts of three about a second apart and then goes quiet for **4–6 s** before the
-     * next burst. At the old 3 s this fired mid-measurement on a ring that was working perfectly,
-     * aborting the leg before its sensor had even converged — which is most of why that ring could
-     * never produce a reading. Raising it costs only how quickly a genuinely slipped ring is
-     * noticed, and the measurement window still bounds that.
+     * next burst, and real hardware captures on Smart Ring 9676 (YCBT FW 1.18) show inter-burst
+     * silences of **8.04–8.08 s**. At 8 s, that cadence aborted valid runs right before the second
+     * burst and `04 0e` completion arrived; 12 s clears those pauses with margin while still
+     * noticing a genuinely slipped ring well inside the 45 s window.
      */
-    private val contactGapMs = 8_000L
+    private val contactGapMs = 12_000L
     /** How far back from the newest sample the settle looks. See the class note. */
     private val settleTailMs = 12_000L
     private val minSamples = 6

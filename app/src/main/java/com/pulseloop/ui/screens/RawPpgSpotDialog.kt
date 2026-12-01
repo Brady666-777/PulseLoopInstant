@@ -1,5 +1,6 @@
 package com.pulseloop.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,6 +100,7 @@ fun RawPpgSpotDialog(
     var startFailed by remember { mutableStateOf(false) }
     var disconnectedDuringRun by remember { mutableStateOf(false) }
     var completedOnce by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
     val settler = remember { RawPpgSpotSettler() }
 
     fun finishAndPersist(disconnected: Boolean = false) {
@@ -204,6 +209,7 @@ fun RawPpgSpotDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -247,7 +253,14 @@ fun RawPpgSpotDialog(
                                 color = if (phase == RawPpgSpotPhase.MEASURING) PulseColors.info else PulseColors.textSecondary,
                             )
                         }
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(2.dp))
+                        IconButton(onClick = { showGuide = !showGuide }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = stringResource(R.string.raw_ppg_info_desc),
+                                tint = if (showGuide) PulseColors.accent else PulseColors.textSecondary,
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 if (phase == RawPpgSpotPhase.MEASURING) finishAndPersist() else onDismiss()
@@ -447,6 +460,7 @@ fun RawPpgSpotDialog(
                 ) {
                     RawPpgMetricTile(
                         label = stringResource(R.string.raw_ppg_metric_hr),
+                        sublabel = stringResource(R.string.raw_ppg_metric_hr_hint),
                         value = displayHr?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
                         unit = stringResource(R.string.unit_bpm),
                         accent = PulseColors.heartRate,
@@ -454,6 +468,7 @@ fun RawPpgSpotDialog(
                     )
                     RawPpgMetricTile(
                         label = stringResource(R.string.raw_ppg_metric_rmssd),
+                        sublabel = stringResource(R.string.raw_ppg_metric_rmssd_hint),
                         value = displayRmssd?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
                         unit = stringResource(R.string.unit_ms),
                         accent = PulseColors.hrv,
@@ -461,11 +476,51 @@ fun RawPpgSpotDialog(
                     )
                     RawPpgMetricTile(
                         label = stringResource(R.string.raw_ppg_metric_sdnn),
+                        sublabel = stringResource(R.string.raw_ppg_metric_sdnn_hint),
                         value = displaySdnn?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
                         unit = stringResource(R.string.unit_ms),
                         accent = PulseColors.accent,
                         modifier = Modifier.weight(1f),
                     )
+                }
+
+                AnimatedVisibility(visible = showGuide) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(PulseColors.cardSoft)
+                            .border(1.dp, PulseColors.borderSubtle, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PulseColors.textPrimary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_hr),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_rmssd),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_sdnn),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_sqi_led),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                    }
                 }
 
                 // Progress + Action button
@@ -611,6 +666,7 @@ private fun PpgWaveformCanvas(
 @Composable
 private fun RawPpgMetricTile(
     label: String,
+    sublabel: String,
     value: String,
     unit: String,
     accent: Color,
@@ -627,7 +683,10 @@ private fun RawPpgMetricTile(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
             color = PulseColors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Row(
             verticalAlignment = Alignment.Bottom,
@@ -646,5 +705,12 @@ private fun RawPpgMetricTile(
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
+        Text(
+            text = sublabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = PulseColors.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

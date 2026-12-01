@@ -85,6 +85,10 @@ fun VitalsScreen(
     // failure copy tells the user to put the ring on rather than the generic "hold still" (issue #29).
     var measureNotWornHint by remember { mutableStateOf(false) }
     var measureDisconnectedHint by remember { mutableStateOf(false) }
+    var measureResultText by remember { mutableStateOf<String?>(null) }
+    var measureNoticeText by remember { mutableStateOf<String?>(null) }
+    var liveHrBpm by remember { mutableStateOf<Int?>(null) }
+    var liveSpo2Pct by remember { mutableStateOf<Int?>(null) }
     // Two measurement flavours:
     //  • combined (56ff/Jring): one 0x23 packet → BP + SpO₂ + stress + fatigue + blood sugar
     //  • spot (Colmi): sequential live HR + SpO₂ via the real-time command (0x69)
@@ -294,6 +298,23 @@ fun VitalsScreen(
                 if (coordinator != null && (combinedMode || spotMode)) {
                     val failedState = com.pulseloop.service.RingSyncCoordinator.MeasureState.FAILED
 
+                    val labelHr = stringResource(R.string.abbr_hr)
+                    val labelSpo2 = stringResource(R.string.abbr_spo2)
+
+                    LaunchedEffect(measuring, measuringLabel, coordinator) {
+                        liveHrBpm = null
+                        liveSpo2Pct = null
+                        if (!measuring) return@LaunchedEffect
+                        while (measuring) {
+                            if (measuringLabel == labelHr && coordinator.measurementReceivedReading) {
+                                liveHrBpm = coordinator.latestHRValue
+                            } else if (measuringLabel == labelSpo2) {
+                                liveSpo2Pct = coordinator.latestSpO2Value
+                            }
+                            delay(500)
+                        }
+                    }
+
                     /**
                      * Run one measurement, whatever its shape, with its own countdown.
                      *
@@ -307,13 +328,17 @@ fun VitalsScreen(
                         label: String,
                         caption: String,
                         failed: () -> Boolean,
-                        leg: suspend () -> Unit,
+                        leg: suspend () -> String?,
                     ) {
                         measuring = true
                         measuringLabel = label
                         measureFailed = false
                         measureNotWornHint = false
                         measureDisconnectedHint = false
+                        measureResultText = null
+                        measureNoticeText = null
+                        liveHrBpm = null
+                        liveSpo2Pct = null
                         remaining = seconds
                         measureTotal = seconds
                         measureCaption = caption
@@ -328,8 +353,9 @@ fun VitalsScreen(
                                     while (remaining > 0) { kotlinx.coroutines.delay(1000); remaining-- }
                                 }
                             }
+                            var resultMsg: String? = null
                             try {
-                                leg()
+                                resultMsg = leg()
                             } finally {
                                 ticker.cancel()
                                 remaining = 0
@@ -338,6 +364,10 @@ fun VitalsScreen(
                                     measureFailed = true
                                     measureNotWornHint = coordinator.measureNotWorn
                                     measureDisconnectedHint = coordinator.measureDisconnected
+                                } else if (resultMsg != null) {
+                                    measureResultText = resultMsg
+                                } else if (coordinator.workoutHRActive) {
+                                    measureNoticeText = vitalsScreenContext.getString(R.string.vitals_refused_workout)
                                 }
                                 viewModel?.refreshNow()  // show the new reading immediately
                             }
@@ -348,12 +378,11 @@ fun VitalsScreen(
                     // that runs them sequentially — 45 s against 75 s, with completely different
                     // sample spacing — so a user after one should not be held for the other. The
                     // combined flow keeps its single button: there it really is one packet.
-                    val labelHr = stringResource(R.string.abbr_hr)
-                    val labelSpo2 = stringResource(R.string.abbr_spo2)
                     val capHr = stringResource(R.string.vitals_caption_hr)
                     val capSpo2 = stringResource(R.string.vitals_caption_spo2)
                     val capCombined = stringResource(R.string.vitals_caption_combined)
                     val capSpot = stringResource(R.string.vitals_caption_spot)
+                    val doneGeneric = stringResource(R.string.vitals_done_generic)
                     val separateLegs = !combinedMode &&
                         coordinator.canMeasureHeartRate && coordinator.canMeasureSpO2
                     // The legs the two separate controls don't cover. `measureSpot()` was the only
@@ -386,7 +415,10 @@ fun VitalsScreen(
                                         coordinator.heartRateMeasureSeconds, labelHr,
                                         caption = capHr,
                                         failed = { coordinator.hrState == failedState },
-                                    ) { coordinator.measureHeartRateOnly() }
+                                    ) {
+                                        val bpm = coordinator.measureHeartRateOnly()
+                                        bpm?.let { vitalsScreenContext.getString(R.string.vitals_done_hr, it) }
+                                    }
                                 },
                             ) {
                                 Text(
@@ -401,7 +433,10 @@ fun VitalsScreen(
                                         coordinator.spo2OnlyMeasureSeconds, labelSpo2,
                                         caption = capSpo2,
                                         failed = { coordinator.spo2State == failedState },
-                                    ) { coordinator.measureSpO2Only() }
+                                    ) {
+                                        val spo2 = coordinator.measureSpO2Only()
+                                        spo2?.let { vitalsScreenContext.getString(R.string.vitals_done_spo2, it) }
+                                    }
                                 },
                             ) {
                                 Text(
@@ -421,7 +456,10 @@ fun VitalsScreen(
                                                     coordinator.bloodPressureState == failedState) ||
                                                     (coordinator.canMeasureHrv && coordinator.hrvState == failedState)
                                             },
-                                        ) { coordinator.measureRemainingLegs() }
+                                        ) {
+                                            coordinator.measureRemainingLegs()
+                                            doneGeneric
+                                        }
                                     },
                                 ) {
                                     Text(
@@ -446,7 +484,10 @@ fun VitalsScreen(
                                                 coordinator.spotVitalMeasureSeconds, label,
                                                 caption = capVital,
                                                 failed = { coordinator.vitalState(vital) == failedState },
-                                            ) { coordinator.measureVitalOnly(vital) }
+                                            ) {
+                                                val v = coordinator.measureVitalOnly(vital)
+                                                if (v != null) doneGeneric else null
+                                            }
                                         },
                                     ) {
                                         Text(
@@ -471,6 +512,7 @@ fun VitalsScreen(
                                 },
                             ) {
                                 if (combinedMode) coordinator.measureCombined() else coordinator.measureSpot()
+                                doneGeneric
                             }
                         },
                     ) {
@@ -523,8 +565,13 @@ fun VitalsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val liveCaption = when {
+                    liveHrBpm != null -> stringResource(R.string.vitals_caption_hr_live, liveHrBpm!!)
+                    liveSpo2Pct != null -> stringResource(R.string.vitals_caption_spo2_live, liveSpo2Pct!!)
+                    else -> measureCaption
+                }
                 Text(
-                    measureCaption,
+                    liveCaption,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -545,6 +592,23 @@ fun VitalsScreen(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            } else if (!measuring && measureResultText != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    measureResultText!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PulseColors.success,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            } else if (!measuring && measureNoticeText != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    measureNoticeText!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }

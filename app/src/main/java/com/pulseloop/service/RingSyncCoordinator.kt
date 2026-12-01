@@ -27,21 +27,29 @@ class RingSyncCoordinator(
 ) {
     enum class MeasureState { IDLE, MEASURING, DONE, FAILED }
 
-    var hrState: MeasureState = MeasureState.IDLE
+    @Volatile var hrState: MeasureState = MeasureState.IDLE
         private set
-    var spo2State: MeasureState = MeasureState.IDLE
+    @Volatile var spo2State: MeasureState = MeasureState.IDLE
         private set
     /** One state per [SpotVital]; HRV's is also [hrvState], which the non-streaming HRV leg drives. */
     private val spotVitalStates = java.util.concurrent.ConcurrentHashMap<SpotVital, MeasureState>()
     var hrvState: MeasureState
         get() = vitalState(SpotVital.HRV)
         private set(value) = setVitalState(SpotVital.HRV, value)
-    var bloodPressureState: MeasureState = MeasureState.IDLE
+    @Volatile var bloodPressureState: MeasureState = MeasureState.IDLE
         private set
-    var combinedState: MeasureState = MeasureState.IDLE
+    @Volatile var combinedState: MeasureState = MeasureState.IDLE
         private set
-    var lastSyncAt: Long? = null
+    @Volatile var lastSyncAt: Long? = null
         private set
+
+    /** True while any standard on-demand spot measurement leg is actively running. */
+    val isMeasuringAny: Boolean
+        get() = hrState == MeasureState.MEASURING ||
+            spo2State == MeasureState.MEASURING ||
+            bloodPressureState == MeasureState.MEASURING ||
+            combinedState == MeasureState.MEASURING ||
+            spotVitalStates.values.any { it == MeasureState.MEASURING }
 
     /**
      * History-sync progress, 0–100 while records stream in after a connect, null when
@@ -64,29 +72,29 @@ class RingSyncCoordinator(
     private val SYNC_STALL_MS = 12_000L
 
     /** Latest live HR bpm, mirrored for UI without a query. */
-    var latestHRValue: Int? = null
+    @Volatile var latestHRValue: Int? = null
         private set
     /** Latest live SpO2 %, mirrored for UI without a query. */
-    var latestSpO2Value: Int? = null
+    @Volatile var latestSpO2Value: Int? = null
         private set
-    var latestHrvValue: Int? = null
+    @Volatile var latestHrvValue: Int? = null
         private set
-    var latestBloodPressure: Pair<Int, Int>? = null
+    @Volatile var latestBloodPressure: Pair<Int, Int>? = null
         private set
 
-    var workoutHRActive = false
+    @Volatile var workoutHRActive = false
         private set
-    private var hrNoReadingReported = false
-    private var spo2NoReadingReported = false
-    private var hrvNoReadingReported = false
-    private var bloodPressureNoReadingReported = false
+    @Volatile private var hrNoReadingReported = false
+    @Volatile private var spo2NoReadingReported = false
+    @Volatile private var hrvNoReadingReported = false
+    @Volatile private var bloodPressureNoReadingReported = false
     /** The ring told us it isn't on the finger during a spot measure (CRP wear-state push). Read by
      *  the Vitals UI to show "put the ring on" instead of the generic steadiness hint. Set only when
      *  the not-worn signal arrives *before* any reading, so a wear-state drop right after a good
      *  reading (seen on real hardware, issue #29) can't turn a success into "not worn". */
-    var measureNotWorn: Boolean = false
+    @Volatile var measureNotWorn: Boolean = false
         private set
-    var measureDisconnected: Boolean = false
+    @Volatile var measureDisconnected: Boolean = false
         private set
     val crpSpotController: CRPSpotController by lazy {
         CRPSpotController(

@@ -154,9 +154,10 @@ object ColmiSmartHealthCoordinator : WearableCoordinator {
      * temperature or blood-pressure sensor at all.
      *
      * `.findDevice` stays baseline on no evidence either way (the R99's bitmap doesn't claim it, but
-     * nobody has pressed Find Ring on one either). `.fatigue` is deliberately absent from *both*
-     * lists: the R99 answered its history query with "unsupported key", confirming it absent on the
-     * one unit tested — a baseline promise would leave its gauge permanently empty.
+     * nobody has pressed Find Ring on one either). `.fatigue` lives in [bitmapGatedCapabilities]:
+     * on the R99 the fatigue bit is clear and history answers "unsupported key", whereas YCBT
+     * SmartHealth units whose `02 01` bitmap sets byte 22 bit 6 (e.g. Smart Ring 9676) emit real
+     * 0–100 fatigue values in `0x34` body-data records.
      */
     override val capabilities: Set<WearableCapability> = setOf(
         WearableCapability.HEART_RATE, WearableCapability.SPO2, WearableCapability.SPO2_HISTORY,
@@ -180,7 +181,8 @@ object ColmiSmartHealthCoordinator : WearableCoordinator {
      */
     override val bitmapGatedCapabilities: Set<WearableCapability> = setOf(
         WearableCapability.TEMPERATURE, WearableCapability.BLOOD_PRESSURE, WearableCapability.STRESS,
-        WearableCapability.BLOOD_SUGAR, WearableCapability.MANUAL_BLOOD_PRESSURE,
+        WearableCapability.FATIGUE, WearableCapability.BLOOD_SUGAR,
+        WearableCapability.MANUAL_BLOOD_PRESSURE,
         WearableCapability.HRV, WearableCapability.MANUAL_HRV,
     )
 
