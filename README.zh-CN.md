@@ -47,7 +47,7 @@
   * [`app/src/main/java/com/pulseloop/ring/RawPpgStreamController.kt`](app/src/main/java/com/pulseloop/ring/RawPpgStreamController.kt)
   * [`app/src/main/java/com/pulseloop/diagnostics/DiagnosticsSubscriber.kt`](app/src/main/java/com/pulseloop/diagnostics/DiagnosticsSubscriber.kt)
   * [`app/src/main/java/com/pulseloop/diagnostics/DiagnosticsRedactor.kt`](app/src/main/java/com/pulseloop/diagnostics/DiagnosticsRedactor.kt)
-* **`RawPpgStreamController`：** 通过 `TOKEN_WORKOUT` 与 `TOKEN_SPOT_MEASURE` 进行引用计数管理（`0 -> 1` 发送启动指令，`1 -> 0` 发送停止指令），在蓝牙断连时自动复位消费者与 DSP 状态，避免向无效链路排队写指令或额外耗电。
+* **`RawPpgStreamController`：** 通过 `TOKEN_WORKOUT`、`TOKEN_SPOT_MEASURE` 与 `TOKEN_SPO2_WEAR_PRECHECK` 进行引用计数管理（`0 -> 1` 发送启动指令，`1 -> 0` 发送停止指令），在蓝牙断连时自动复位消费者与 DSP 状态，避免向无效链路排队写指令或额外耗电。
 * **`DiagnosticsSubscriber.shouldPersistRawPacket`：** 过滤高频 `MulPpgWaveform`（`06 0f`）波形包，防止 25 Hz 数据流冲刷 `raw_packets`（1,000 条保留上限）而挤出常规控制/同步诊断包。
 * **`DiagnosticsRedactor`：** 将 `"mul_ppg_waveform"` 纳入 `HEALTH_KINDS` 脱敏集合，导出诊断报告时自动遮蔽光电采样载荷。
 
@@ -56,7 +56,7 @@
   * [`app/src/main/java/com/pulseloop/ui/screens/RawPpgSpotDialog.kt`](app/src/main/java/com/pulseloop/ui/screens/RawPpgSpotDialog.kt)
   * [`app/src/main/java/com/pulseloop/ring/RawPpgSpotSettler.kt`](app/src/main/java/com/pulseloop/ring/RawPpgSpotSettler.kt)
   * [`app/src/main/java/com/pulseloop/ui/screens/Screens.kt`](app/src/main/java/com/pulseloop/ui/screens/Screens.kt)
-  * 提供 `6s` 信号锁定进度提示、实时 `5s` 滤波绿光脉搏波 `Canvas` 绘制、SQI 红/绿灯运动伪影状态条、实时插值 HR / RMSSD / SDNN 指标展示，并在结束或手动结算时通过 `RawPpgSpotSettler` 自动保存最后一次干净锁定段的指标到 Room（`sourceRaw = "raw_ppg"`）。
+  * 提供 `6s` 信号锁定进度提示、实时 `5s` 滤波绿光脉搏波 `Canvas` 绘制、SQI 红/绿灯运动伪影状态条、实时插值 HR / RMSSD / SDNN 指标展示及应用内指标说明，并在结束或手动结算时通过 `RawPpgSpotSettler` 自动保存最后一次干净锁定段的指标到 Room（`sourceRaw = "raw_ppg"`）。
 * **运动模式融合与 MQTT 实时遥测：**
   * [`app/src/main/java/com/pulseloop/service/LiveWorkoutManager.kt`](app/src/main/java/com/pulseloop/service/LiveWorkoutManager.kt)
   * [`app/src/main/java/com/pulseloop/mqtt/MqttLivePublisher.kt`](app/src/main/java/com/pulseloop/mqtt/MqttLivePublisher.kt)
@@ -72,6 +72,26 @@
   * [`app/src/main/java/com/pulseloop/coach/context/CoachLanguage.kt`](app/src/main/java/com/pulseloop/coach/context/CoachLanguage.kt)
 * 完整覆盖应用主界面、Raw PPG 点测弹窗、运动记录、设置与校准、通知栏及桌面小组件；支持中文习惯的日期/24 小时制格式（`LocaleFormats`）；`CoachLanguage` 自动向系统提示词注入 `Simplified Chinese` 输出约束，确保 AI Coach 对话、每日总结与提醒均以简体中文回复。
 
+### 7. YCBT 血氧活体脉搏预检与体征页按钮精简
+* **文件：**
+  * [`app/src/main/java/com/pulseloop/ring/RawPpgWearPrecheck.kt`](app/src/main/java/com/pulseloop/ring/RawPpgWearPrecheck.kt)
+  * [`app/src/main/java/com/pulseloop/service/RingSyncCoordinator.kt`](app/src/main/java/com/pulseloop/service/RingSyncCoordinator.kt)
+  * [`app/src/main/java/com/pulseloop/ui/screens/Screens.kt`](app/src/main/java/com/pulseloop/ui/screens/Screens.kt)
+  * [`app/src/main/java/com/pulseloop/ui/screens/MeasurementModal.kt`](app/src/main/java/com/pulseloop/ui/screens/MeasurementModal.kt)
+  * [`app/src/test/java/com/pulseloop/ring/RawPpgWearPrecheckTest.kt`](app/src/test/java/com/pulseloop/ring/RawPpgWearPrecheckTest.kt)
+* **实机硬件探测结论（`Smart Ring 9676`，杰理 FW `1.18`）：**
+  * 实机蓝牙抓包证实，该固件的 `03 2f` 点测仅依赖静态光反射强度（DC）做佩戴判断，缺乏真实心跳交流波（AC）校验——将戒指置于木桌或无生命物体上，固件仍可能输出假 `99%` 血氧 + `SUCCESS`，或每秒机械 `+1 bpm` 的假心率递增（`47 → 62 bpm`）；定时历史记录（`05 18`）中的血氧为心率查表推导，血压为与心率强相关的经验估算。
+  * 并发探测 `03 0b 02 04` + `03 2f 01 02` 证实：`06 0f` 波形帧始终写死 `sampleType = 0x05`（绿光 + 红外），即使血氧红光点亮（绿光通道归零）也**不会**在蓝牙层暴露红光原始 ADC 波形。
+* **App 端优化方案：**
+  * **`RawPpgWearPrecheck`：** 在发起 `03 2f 01 02`（血氧）前先短暂开启 `03 0b 02 04`（25 Hz 绿光 + 红外），同时验证 `SQI >= 0.85`、至少 2 个有效跳变过滤心拍、心率在 `40–220 bpm` 且带通绿光交流峰峰值 `>= 15.0`。未佩戴或置于桌面/物体上时直接拦截并提示未佩戴，杜绝写入假 `99%`；若其他型号戒指明确拒绝 `03 0b` 则自动跳过（`SKIPPED`）保持兼容。
+  * 在连接支持 Raw PPG 的 YCBT 戒指时，体征页精简为 **Raw PPG 原始波形测量**（真实心率 + RMSSD / SDNN）与经过活体预检的 **血氧** 按钮，隐藏不可靠的固件心率与血压/HRV 按钮（非 YCBT 戒指家族保持原有按钮不变）。
+
+### 8. iOS 风格居中固定选择框身体指标滚轮
+* **文件：**
+  * [`app/src/main/java/com/pulseloop/ui/onboarding/Editors.kt`](app/src/main/java/com/pulseloop/ui/onboarding/Editors.kt)
+  * [`app/src/test/java/com/pulseloop/ui/onboarding/BodyMetricWheelMathTest.kt`](app/src/test/java/com/pulseloop/ui/onboarding/BodyMetricWheelMathTest.kt)
+* 将个人身体指标（年龄、身高、体重）改造为 iOS 风格居中固定高亮选择框 + 吸附滚动数字滚轮，提升单手微调手感。
+
 ---
 
 ## 代码目录结构
@@ -84,9 +104,10 @@ app/src/main/java/com/pulseloop/
 ├── diagnostics/                    # DiagnosticsSubscriber（过滤 06 0f）与 DiagnosticsRedactor
 ├── health/                         # Health Connect 导出
 ├── mqtt/                           # MqttDiscovery、MqttExporter、MqttLivePublisher（PPG 遥测）
-├── ring/                           # BLE 驱动、YCBT 协议栈、PpgDspEngine、RawPpgStreamController、RawPpgSpotSettler
+├── ring/                           # BLE 驱动、YCBT 协议栈、PpgDspEngine、RawPpgStreamController、RawPpgSpotSettler、RawPpgWearPrecheck
 ├── service/                        # RingSyncCoordinator、EventPersistenceSubscriber、LiveWorkoutManager
-├── ui/screens/                     # Compose 页面与 RawPpgSpotDialog
+├── ui/onboarding/                  # 引导与 iOS 风格身体指标滚轮选择器（Editors.kt）
+├── ui/screens/                     # Compose 页面、RawPpgSpotDialog 与 MeasurementModal
 └── util/                           # L10n、LocaleFormats
 ```
 
@@ -101,7 +122,7 @@ app/src/main/java/com/pulseloop/
 
 ### 构建与单元测试命令
 
-运行全部 JVM 单元测试（共 `1,788` 个已执行 / `1,791` 个总计，其中 `3` 个跳过）：
+运行全部 JVM 单元测试（共 `1,802` 个通过 / `1,805` 个总计，其中 `3` 个跳过）：
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```

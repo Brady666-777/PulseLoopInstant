@@ -47,7 +47,7 @@ Like upstream PulseLoop, it connects directly to your ring over BLE with no vend
   * [`app/src/main/java/com/pulseloop/ring/RawPpgStreamController.kt`](app/src/main/java/com/pulseloop/ring/RawPpgStreamController.kt)
   * [`app/src/main/java/com/pulseloop/diagnostics/DiagnosticsSubscriber.kt`](app/src/main/java/com/pulseloop/diagnostics/DiagnosticsSubscriber.kt)
   * [`app/src/main/java/com/pulseloop/diagnostics/DiagnosticsRedactor.kt`](app/src/main/java/com/pulseloop/diagnostics/DiagnosticsRedactor.kt)
-* **`RawPpgStreamController`** coordinates `TOKEN_WORKOUT` and `TOKEN_SPOT_MEASURE` via reference counting (`0 -> 1` sends `startMulPpg()`, `1 -> 0` sends `stopMulPpg()`), and automatically resets active consumers and DSP state on BLE disconnect without queuing commands onto a dead link.
+* **`RawPpgStreamController`** coordinates `TOKEN_WORKOUT`, `TOKEN_SPOT_MEASURE`, and `TOKEN_SPO2_WEAR_PRECHECK` via reference counting (`0 -> 1` sends `startMulPpg()`, `1 -> 0` sends `stopMulPpg()`), and automatically resets active consumers and DSP state on BLE disconnect without queuing commands onto a dead link.
 * **`DiagnosticsSubscriber.shouldPersistRawPacket`** excludes high-frequency `MulPpgWaveform` (`06 0f`) packets from `raw_packets` so 25 Hz streaming does not evict normal command/control diagnostics from the 1,000-packet retention window.
 * **`DiagnosticsRedactor`** includes `"mul_ppg_waveform"` in `HEALTH_KINDS` so raw optical payloads are masked in diagnostics exports.
 
@@ -56,7 +56,7 @@ Like upstream PulseLoop, it connects directly to your ring over BLE with no vend
   * [`app/src/main/java/com/pulseloop/ui/screens/RawPpgSpotDialog.kt`](app/src/main/java/com/pulseloop/ui/screens/RawPpgSpotDialog.kt)
   * [`app/src/main/java/com/pulseloop/ring/RawPpgSpotSettler.kt`](app/src/main/java/com/pulseloop/ring/RawPpgSpotSettler.kt)
   * [`app/src/main/java/com/pulseloop/ui/screens/Screens.kt`](app/src/main/java/com/pulseloop/ui/screens/Screens.kt)
-  * Provides a `6 s` lock-in indicator, real-time `5 s` filtered Green BP waveform `Canvas`, red/green SQI motion banner, live interpolated HR / RMSSD / SDNN tiles, and automatic settlement (`RawPpgSpotSettler`) into Room (`MeasurementEntity` with `sourceRaw = "raw_ppg"`, retaining the last clean locked snapshot even if late motion occurs).
+  * Provides a `6 s` lock-in indicator, real-time `5 s` filtered Green BP waveform `Canvas`, red/green SQI motion banner, live interpolated HR / RMSSD / SDNN tiles with an in-app metric guide, and automatic settlement (`RawPpgSpotSettler`) into Room (`MeasurementEntity` with `sourceRaw = "raw_ppg"`, retaining the last clean locked snapshot even if late motion occurs).
 * **Live Workout Fusion & MQTT Telemetry:**
   * [`app/src/main/java/com/pulseloop/service/LiveWorkoutManager.kt`](app/src/main/java/com/pulseloop/service/LiveWorkoutManager.kt)
   * [`app/src/main/java/com/pulseloop/mqtt/MqttLivePublisher.kt`](app/src/main/java/com/pulseloop/mqtt/MqttLivePublisher.kt)
@@ -72,6 +72,26 @@ Like upstream PulseLoop, it connects directly to your ring over BLE with no vend
   * [`app/src/main/java/com/pulseloop/coach/context/CoachLanguage.kt`](app/src/main/java/com/pulseloop/coach/context/CoachLanguage.kt)
 * Full translation across dashboards, Raw PPG spot check UI, workout tracking, settings, calibration, notifications, and widgets; locale-aware Chinese date/24-hour formatting (`LocaleFormats`); and automatic `Simplified Chinese` output steering in `CoachLanguage` for AI Coach replies, summaries, and check-ins.
 
+### 7. YCBT Live-Pulse SpO₂ Wear Pre-Check & Honest Vitals Controls
+* **Files:**
+  * [`app/src/main/java/com/pulseloop/ring/RawPpgWearPrecheck.kt`](app/src/main/java/com/pulseloop/ring/RawPpgWearPrecheck.kt)
+  * [`app/src/main/java/com/pulseloop/service/RingSyncCoordinator.kt`](app/src/main/java/com/pulseloop/service/RingSyncCoordinator.kt)
+  * [`app/src/main/java/com/pulseloop/ui/screens/Screens.kt`](app/src/main/java/com/pulseloop/ui/screens/Screens.kt)
+  * [`app/src/main/java/com/pulseloop/ui/screens/MeasurementModal.kt`](app/src/main/java/com/pulseloop/ui/screens/MeasurementModal.kt)
+  * [`app/src/test/java/com/pulseloop/ring/RawPpgWearPrecheckTest.kt`](app/src/test/java/com/pulseloop/ring/RawPpgWearPrecheckTest.kt)
+* **Hardware Findings (`Smart Ring 9676`, JieLi FW `1.18`):**
+  * Live BLE captures confirmed that the ring's firmware `03 2f` spot measurements validate wear using only static optical reflectance (DC) without checking for a real pulsatile AC waveform — resting the ring on a wooden desk or inanimate object can still produce a fake `99%` SpO₂ + `SUCCESS` or a synthetic `+1 bpm/s` heart-rate ramp (`47 → 62 bpm`). Periodic `05 18` SpO₂ is HR-lookup-derived and BP is HR-correlated estimation.
+  * Concurrent `03 0b 02 04` + `03 2f 01 02` probing confirmed that `06 0f` always reports `sampleType = 0x05` (`Green + IR`) and never exposes the Red raw optical channel (Green drops to `0` while Red is active).
+* **App-Side Mitigation:**
+  * **`RawPpgWearPrecheck`** briefly acquires `03 0b 02 04` before `03 2f 01 02` (SpO₂) and requires a verified live pulse (`SQI >= 0.85`, `>= 2` jump-filtered beats, `HR` in `40–220 bpm`, bandpass AC peak-to-peak `>= 15.0`). Off-finger/desk tests fail cleanly with the not-worn prompt instead of saving fake `99%`; rings that explicitly reject `03 0b` fail open (`SKIPPED`).
+  * On connected Raw-PPG-capable YCBT rings, the Vitals screen simplifies its spot controls to **Raw PPG** (verified optical HR + RMSSD / SDNN) and the wear-prechecked **SpO₂** button, hiding the unreliable firmware HR and BP/HRV buttons while leaving non-YCBT ring families unchanged.
+
+### 8. iOS-Style Body Metrics Wheel Pickers
+* **Files:**
+  * [`app/src/main/java/com/pulseloop/ui/onboarding/Editors.kt`](app/src/main/java/com/pulseloop/ui/onboarding/Editors.kt)
+  * [`app/src/test/java/com/pulseloop/ui/onboarding/BodyMetricWheelMathTest.kt`](app/src/test/java/com/pulseloop/ui/onboarding/BodyMetricWheelMathTest.kt)
+* Replaces free-moving body-metric selectors (Age, Height, Weight) with iOS-style fixed-center selection frames and snapping scrollable number wheels.
+
 ---
 
 ## Project Structure
@@ -84,9 +104,10 @@ app/src/main/java/com/pulseloop/
 ├── diagnostics/                    # DiagnosticsSubscriber (06 0f exclusion) & DiagnosticsRedactor
 ├── health/                         # Health Connect export
 ├── mqtt/                           # MqttDiscovery, MqttExporter, MqttLivePublisher (PPG telemetry)
-├── ring/                           # BLE drivers, YCBT protocol, PpgDspEngine, RawPpgStreamController, RawPpgSpotSettler
+├── ring/                           # BLE drivers, YCBT protocol, PpgDspEngine, RawPpgStreamController, RawPpgSpotSettler, RawPpgWearPrecheck
 ├── service/                        # RingSyncCoordinator, EventPersistenceSubscriber, LiveWorkoutManager
-├── ui/screens/                     # Compose screens & RawPpgSpotDialog
+├── ui/onboarding/                  # Onboarding & iOS-style body-metric wheel pickers (Editors.kt)
+├── ui/screens/                     # Compose screens, RawPpgSpotDialog & MeasurementModal
 └── util/                           # L10n, LocaleFormats
 ```
 
@@ -101,7 +122,7 @@ app/src/main/java/com/pulseloop/
 
 ### Commands
 
-Run all JVM unit tests (`1,788` executed / `1,791` total, `3` skipped):
+Run all JVM unit tests (`1,802` passed / `1,805` total, `3` skipped):
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
