@@ -36,11 +36,11 @@ class AppServices private constructor(context: Context) {
     val bleClient = RingBLEClient(context)
     val apiKeyStore = ApiKeyStore(context)
     val stepSourcePrefs = com.pulseloop.settings.StepSourcePrefs(context)
-    val coordinator = RingSyncCoordinator(bleClient, db, apiKeyStore)
     val rawPpgController = RawPpgStreamController(
         bleState = bleClient.state,
         sendCommand = { bleClient.enqueueWrite(it) },
     )
+    val coordinator = RingSyncCoordinator(bleClient, db, apiKeyStore, rawPpgController)
     val gpsRecorder = GpsRouteRecorder(context, db)
     val liveWorkout = LiveWorkoutManager(coordinator, db, gpsRecorder, context, rawPpgController)
 

@@ -230,5 +230,6 @@ class RawPpgStreamController(
         const val DEFAULT_LOCK_IN_SECONDS = 6.0
         const val TOKEN_WORKOUT = "live_workout"
         const val TOKEN_SPOT_MEASURE = "spot_measure_raw_ppg"
+        const val TOKEN_SPO2_WEAR_PRECHECK = "spo2_wear_precheck"
     }
 }

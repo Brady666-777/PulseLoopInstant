@@ -134,9 +134,17 @@ fun MeasurementModal(
                     }
                 }
                 Text(
-                    stringResource(R.string.measure_failed),
+                    when {
+                        coordinator?.measureDisconnected == true ->
+                            stringResource(R.string.vitals_fail_disconnected)
+                        coordinator?.measureNotWorn == true ->
+                            stringResource(R.string.vitals_fail_not_worn)
+                        else ->
+                            stringResource(R.string.measure_failed)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
                 Button(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
             }

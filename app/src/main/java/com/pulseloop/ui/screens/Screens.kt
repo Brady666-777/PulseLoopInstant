@@ -400,7 +400,31 @@ fun VitalsScreen(
                     // On-demand HRV / stress / temperature, one control each (issue #66's rule).
                     val capLegs = remainingLegsLabel?.let { stringResource(R.string.vitals_caption_fmt, it) } ?: ""
                     val spotVitals = coordinator.measurableSpotVitals
-                    if (separateLegs) {
+                    if (showRawPpgEntry) {
+                        // YCBT rings use the Raw PPG entry below for verified optical HR & HRV,
+                        // avoiding firmware 03/2f HR/BP/HRV modes that can fabricate readings on
+                        // inanimate objects. Keep only the wear-prechecked SpO₂ spot control here.
+                        if (coordinator.canMeasureSpO2) {
+                            Button(
+                                enabled = !measuring,
+                                onClick = {
+                                    runMeasurement(
+                                        coordinator.spo2OnlyMeasureSeconds, labelSpo2,
+                                        caption = capSpo2,
+                                        failed = { coordinator.spo2State == failedState },
+                                    ) {
+                                        val spo2 = coordinator.measureSpO2Only()
+                                        spo2?.let { vitalsScreenContext.getString(R.string.vitals_done_spo2, it) }
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    if (measuring && measuringLabel == labelSpo2) stringResource(R.string.label_with_seconds, labelSpo2, remaining) else labelSpo2,
+                                    color = androidx.compose.ui.graphics.Color.White,
+                                )
+                            }
+                        }
+                    } else if (separateLegs) {
                       // Stacked, not side by side: this sits in the header Row beside the title,
                       // so a second Row here would be laid out horizontally and crush the title.
                       Column(

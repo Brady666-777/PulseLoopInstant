@@ -3,9 +3,12 @@ package com.pulseloop.ui.onboarding
 import com.pulseloop.R
 import com.pulseloop.util.L10n
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,19 +36,30 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pulseloop.settings.UnitSystem
 import com.pulseloop.ui.components.SectionHeaderCaps
 import com.pulseloop.ui.theme.PulseColors
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -201,9 +215,10 @@ fun ProfileEditor(
             onSave = { onDraftChange(draft.settingHeight(it)) },
             onDismiss = { activePicker = null },
         )
-        ProfilePickerKind.WEIGHT -> DecimalValueSheet(
+        ProfilePickerKind.WEIGHT -> WeightWheelPickerSheet(
             title = stringResource(R.string.editor_weight),
             initialValue = draft.weightDisplayValue,
+            fallback = if (draft.units == UnitSystem.METRIC) 70.0 else 154.0,
             unit = if (draft.units == UnitSystem.METRIC) stringResource(R.string.unit_kg) else stringResource(R.string.unit_lb),
             validRange = if (draft.units == UnitSystem.METRIC) 35.0..250.0 else 77.0..551.0,
             onSave = { onDraftChange(draft.settingWeight(it)) },
@@ -307,7 +322,215 @@ private fun PickerRow(title: String, value: String?, onClick: () -> Unit) {
     }
 }
 
-/** Bottom-sheet number picker with Clear + Done (iOS `IntegerPickerSheet`). */
+internal object BodyMetricWheelMath {
+    fun indexForInt(values: List<Int>, initialValue: Int?, fallback: Int): Int {
+        if (values.isEmpty()) return 0
+        val target = initialValue ?: fallback
+        val exact = values.indexOf(target)
+        if (exact >= 0) return exact
+        return values.indices.minByOrNull { abs(values[it] - target) } ?: 0
+    }
+
+    fun splitDecimal(
+        initialValue: Double?,
+        fallback: Double,
+        validRange: ClosedFloatingPointRange<Double>,
+    ): Pair<Int, Int> {
+        val minTenths = (validRange.start * 10.0).roundToInt()
+        val maxTenths = (validRange.endInclusive * 10.0).roundToInt()
+        val raw = (initialValue ?: fallback).coerceIn(validRange.start, validRange.endInclusive)
+        val tenths = (raw * 10.0).roundToInt().coerceIn(minTenths, maxTenths)
+        return (tenths / 10) to (tenths % 10)
+    }
+
+    fun combineDecimal(
+        whole: Int,
+        tenth: Int,
+        validRange: ClosedFloatingPointRange<Double>,
+    ): Double {
+        val minTenths = (validRange.start * 10.0).roundToInt()
+        val maxTenths = (validRange.endInclusive * 10.0).roundToInt()
+        val combinedTenths = (whole * 10 + tenth).coerceIn(minTenths, maxTenths)
+        return combinedTenths / 10.0
+    }
+}
+
+private val ConsumeVerticalOverscroll = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y)
+}
+
+/**
+ * iOS-style vertical wheel picker with a fixed center selection box, snap fling, subtle
+ * 3D drum perspective/fade, tap-to-center, and haptic ticks.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun <T> WheelPickerColumn(
+    items: List<T>,
+    selectedIndex: Int,
+    onSelectedIndexChange: (Int) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    itemHeight: Dp = 46.dp,
+    visibleCount: Int = 5,
+    textAlign: TextAlign = TextAlign.Center,
+) {
+    val halfVisible = visibleCount / 2
+    val safeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = safeIndex)
+    val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    val centeredIndex by remember(items.size) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) {
+                safeIndex
+            } else {
+                val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+                visibleItems
+                    .minByOrNull { abs((it.offset + it.size / 2f) - viewportCenter) }
+                    ?.index
+                    ?.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                    ?: safeIndex
+            }
+        }
+    }
+
+    var hapticReady by remember { mutableStateOf(false) }
+    var lastReported by remember { mutableIntStateOf(safeIndex) }
+    LaunchedEffect(centeredIndex) {
+        if (hapticReady && centeredIndex != lastReported) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        hapticReady = true
+        lastReported = centeredIndex
+        onSelectedIndexChange(centeredIndex)
+    }
+
+    LaunchedEffect(safeIndex, listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress && centeredIndex != safeIndex) {
+            listState.animateScrollToItem(safeIndex)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        flingBehavior = flingBehavior,
+        contentPadding = PaddingValues(vertical = itemHeight * halfVisible),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .fillMaxHeight()
+            .nestedScroll(ConsumeVerticalOverscroll),
+    ) {
+        itemsIndexed(items) { index, value ->
+            val offsetRatio by remember {
+                derivedStateOf {
+                    val layoutInfo = listState.layoutInfo
+                    val info = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (info == null || info.size == 0) {
+                        (index - centeredIndex).toFloat()
+                    } else {
+                        val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+                        val itemCenter = info.offset + info.size / 2f
+                        (itemCenter - viewportCenter) / info.size.toFloat()
+                    }
+                }
+            }
+            val isCentered = index == centeredIndex
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(itemHeight)
+                    .graphicsLayer {
+                        val dist = abs(offsetRatio).coerceIn(0f, 2.5f)
+                        alpha = (1f - dist * 0.32f).coerceIn(0.22f, 1f)
+                        val s = (1f - dist * 0.11f).coerceIn(0.76f, 1f)
+                        scaleX = s
+                        scaleY = s
+                        rotationX = (-offsetRatio * 18f).coerceIn(-45f, 45f)
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        scope.launch { listState.animateScrollToItem(index) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label(value),
+                    fontSize = if (isCentered) 20.sp else 17.sp,
+                    fontWeight = if (isCentered) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isCentered) PulseColors.textPrimary else PulseColors.textSecondary,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WheelPickerContainer(
+    itemHeight: Dp = 46.dp,
+    visibleCount: Int = 5,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val wheelHeight = itemHeight * visibleCount
+    val fadeHeight = itemHeight * 1.35f
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .height(wheelHeight),
+    ) {
+        // Fixed iOS-style center selection highlight box
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(itemHeight)
+                .align(Alignment.Center)
+                .clip(RoundedCornerShape(12.dp))
+                .background(PulseColors.accentSoft)
+                .border(1.dp, PulseColors.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+        )
+
+        content()
+
+        // Top & bottom edge fade masks so numbers scroll smoothly into the frame
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(fadeHeight)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(PulseColors.secondaryBackground, Color.Transparent),
+                    ),
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(fadeHeight)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, PulseColors.secondaryBackground),
+                    ),
+                ),
+        )
+    }
+}
+
+/** Bottom-sheet iOS-style wheel picker with Clear + Done (iOS `IntegerPickerSheet`). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NumberPickerSheet(
@@ -320,10 +543,9 @@ private fun NumberPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selection by remember { mutableIntStateOf(initialValue ?: fallback) }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = (values.indexOf(initialValue ?: fallback) - 2).coerceAtLeast(0),
-    )
+    var selectedIndex by remember(values, initialValue, fallback) {
+        mutableIntStateOf(BodyMetricWheelMath.indexForInt(values, initialValue, fallback))
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -348,56 +570,66 @@ private fun NumberPickerSheet(
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = {
-                    onSave(selection)
+                    onSave(values.getOrNull(selectedIndex))
                     onDismiss()
                 }) { Text(stringResource(R.string.action_done), color = PulseColors.accent, fontWeight = FontWeight.SemiBold) }
             }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().height(300.dp),
-            ) {
-                itemsIndexed(values) { _, value ->
-                    val selected = value == selection
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { selection = value }
-                            .background(if (selected) PulseColors.accentSoft else Color.Transparent)
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            label(value),
-                            fontSize = 16.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) PulseColors.textPrimary else PulseColors.textSecondary,
-                        )
-                    }
-                }
+            Spacer(Modifier.height(4.dp))
+            WheelPickerContainer {
+                WheelPickerColumn(
+                    items = values,
+                    selectedIndex = selectedIndex,
+                    onSelectedIndexChange = { selectedIndex = it },
+                    label = label,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
 }
 
 /**
- * Bottom-sheet decimal text input with Clear + Done (iOS `DecimalValueSheet`, iOS #49).
- * Accepts both a comma and a period as the decimal separator via [LocalizedDecimalInput];
- * Done is disabled until the parsed value is inside [validRange].
+ * Bottom-sheet two-column iOS-style wheel picker for decimal weight (whole + `.0..9` + unit).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DecimalValueSheet(
+private fun WeightWheelPickerSheet(
     title: String,
     initialValue: Double?,
+    fallback: Double,
     unit: String,
     validRange: ClosedFloatingPointRange<Double>,
     onSave: (Double?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var text by remember { mutableStateOf(initialValue?.let { LocalizedDecimalInput.format(it) } ?: "") }
-    val parsedValue = LocalizedDecimalInput.parse(text)?.takeIf { it in validRange }
-    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val minWhole = validRange.start.toInt()
+    val maxWhole = validRange.endInclusive.toInt()
+    val wholeValues = remember(minWhole, maxWhole) { (minWhole..maxWhole).toList() }
+    val tenthValues = remember { (0..9).toList() }
+
+    val (initWhole, initTenth) = remember(initialValue, fallback, validRange) {
+        BodyMetricWheelMath.splitDecimal(initialValue, fallback, validRange)
+    }
+    var selectedWholeIndex by remember(wholeValues, initWhole) {
+        mutableIntStateOf(BodyMetricWheelMath.indexForInt(wholeValues, initWhole, fallback.toInt()))
+    }
+    var selectedTenthIndex by remember(initTenth) {
+        mutableIntStateOf(initTenth.coerceIn(0, 9))
+    }
+
+    val currentWhole = wholeValues.getOrElse(selectedWholeIndex) { initWhole }
+    val currentTenth = tenthValues.getOrElse(selectedTenthIndex) { initTenth }
+    val decimalSep = remember {
+        java.text.DecimalFormatSymbols.getInstance().decimalSeparator.toString()
+    }
+
+    LaunchedEffect(currentWhole, selectedTenthIndex, maxWhole) {
+        val maxEndTenths = ((validRange.endInclusive - maxWhole) * 10.0).roundToInt().coerceIn(0, 9)
+        if (currentWhole == maxWhole && selectedTenthIndex > maxEndTenths) {
+            selectedTenthIndex = maxEndTenths
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -421,85 +653,57 @@ private fun DecimalValueSheet(
                     color = PulseColors.textPrimary,
                 )
                 Spacer(Modifier.weight(1f))
-                TextButton(
-                    enabled = parsedValue != null,
-                    onClick = {
-                        onSave(parsedValue)
-                        onDismiss()
-                    },
-                ) {
+                TextButton(onClick = {
+                    onSave(BodyMetricWheelMath.combineDecimal(currentWhole, currentTenth, validRange))
+                    onDismiss()
+                }) {
                     Text(
                         stringResource(R.string.action_done),
-color = if (parsedValue != null) PulseColors.accent else PulseColors.textMuted,
+                        color = PulseColors.accent,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
-
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(R.string.editor_weight_in, unit),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PulseColors.textPrimary,
-                )
-
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PulseColors.card)
-                        .border(1.dp, PulseColors.borderSubtle, RoundedCornerShape(14.dp))
-                        .padding(14.dp),
+            Spacer(Modifier.height(4.dp))
+            WheelPickerContainer {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (text.isEmpty()) {
-                        Text(
-                            LocalizedDecimalInput.format(70.5),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PulseColors.textMuted,
-                        )
-                    }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PulseColors.textPrimary,
-                        ),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
-                        ),
-                        cursorBrush = SolidColor(PulseColors.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester),
+                    Spacer(Modifier.weight(0.5f))
+                    WheelPickerColumn(
+                        items = wholeValues,
+                        selectedIndex = selectedWholeIndex,
+                        onSelectedIndexChange = { selectedWholeIndex = it },
+                        label = { it.toString() },
+                        modifier = Modifier.weight(1.2f),
                     )
-                }
-
-                Text(
-                    stringResource(R.string.editor_decimal_hint),
-                    fontSize = 12.sp,
-                    color = PulseColors.textMuted,
-                )
-
-                if (text.isNotEmpty() && parsedValue == null) {
                     Text(
-                        stringResource(R.string.editor_weight_range, validRange.start.toInt(), validRange.endInclusive.toInt(), unit),
-                        fontSize = 12.sp,
-                        color = PulseColors.danger,
+                        text = decimalSep,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PulseColors.textPrimary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                    WheelPickerColumn(
+                        items = tenthValues,
+                        selectedIndex = selectedTenthIndex,
+                        onSelectedIndexChange = { selectedTenthIndex = it },
+                        label = { it.toString() },
+                        modifier = Modifier.weight(0.8f),
+                    )
+                    Text(
+                        text = unit,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = PulseColors.textSecondary,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp),
+                    )
+                    Spacer(Modifier.weight(0.4f))
                 }
             }
         }
     }
-
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 }
 
 // MARK: - GoalEditor

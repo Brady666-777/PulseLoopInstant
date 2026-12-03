@@ -24,6 +24,7 @@ class RingSyncCoordinator(
     private val client: RingBLEClient,
     private val db: PulseLoopDatabase,
     private val apiKeyStore: ApiKeyStore? = null,
+    private val rawPpgController: RawPpgStreamController? = null,
 ) {
     enum class MeasureState { IDLE, MEASURING, DONE, FAILED }
 
@@ -218,7 +219,14 @@ class RingSyncCoordinator(
      * ring's own ceiling plus the same one-off start-up allowance [spotMeasureSeconds] adds.
      */
     val heartRateMeasureSeconds: Int get() = hrMeasureSeconds.toInt() + 3
-    val spo2OnlyMeasureSeconds: Int get() = spo2MeasureSeconds.toInt() + 3
+    val spo2OnlyMeasureSeconds: Int
+        get() {
+            val precheck = if (shouldRunRawPpgWearPrecheck()) RawPpgWearPrecheck.COUNTDOWN_ALLOWANCE_SECONDS else 0
+            return spo2MeasureSeconds.toInt() + 3 + precheck
+        }
+
+    private fun shouldRunRawPpgWearPrecheck(): Boolean =
+        rawPpgController != null && !workoutHRActive && rawPpgController.isSupportedAndConnected
 
     /**
      * True while any spot leg holds the optical sensor.
@@ -806,6 +814,30 @@ class RingSyncCoordinator(
                 spo2State = if (result != null) MeasureState.DONE else MeasureState.FAILED
             }
             return result
+        }
+
+        val ppgController = rawPpgController
+        if (ppgController != null && !workoutHRActive && ppgController.isSupportedAndConnected) {
+            val precheck = try {
+                RawPpgWearPrecheck.verifyWorn(ppgController)
+            } catch (ce: CancellationException) {
+                spo2State = MeasureState.FAILED
+                throw ce
+            }
+            when (precheck) {
+                WearPrecheckOutcome.NOT_WORN -> {
+                    measureNotWorn = true
+                    spo2State = MeasureState.FAILED
+                    return null
+                }
+                WearPrecheckOutcome.DISCONNECTED -> {
+                    measureDisconnected = true
+                    spo2State = MeasureState.FAILED
+                    return null
+                }
+                WearPrecheckOutcome.VERIFIED_WORN,
+                WearPrecheckOutcome.SKIPPED -> Unit
+            }
         }
 
         spo2Window.begin()
