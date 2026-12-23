@@ -176,4 +176,22 @@ class YCBTSyncEngineTest {
             drainNoData(writer, transfer),
         )
     }
+
+    @Test
+    fun `spo2 spot cutoff stays in 28 to 30s window before firmware 35s timeout fallback`() {
+        val writer = FakeWriter()
+        val engine = engine(writer)
+
+        assertTrue(
+            "YCBT SpO2 cutoff must stay in 28..30s before firmware 35s/45s fallback (was ${engine.spotSpo2Seconds})",
+            engine.spotSpo2Seconds in 28..30,
+        )
+        assertEquals(YCBTSyncEngine.SPO2_EARLY_CUTOFF_SECONDS, engine.spotSpo2Seconds)
+        assertTrue(engine.signalsMeasurementCompletion)
+
+        engine.startSpO2()
+        engine.stopSpO2()
+        assertArrayEquals(byteArrayOf(0x03, 0x2f, 0x01, 0x02), writer.sent[0])
+        assertArrayEquals(byteArrayOf(0x03, 0x2f, 0x00, 0x02), writer.sent[1])
+    }
 }

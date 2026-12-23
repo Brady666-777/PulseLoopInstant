@@ -163,6 +163,9 @@ object RingEventBridge {
         // Raw multi-channel PPG waveforms feed PpgDspEngine rather than persisting raw ADC frames.
         is RingDecodedEvent.MulPpgWaveform -> emptyList()
 
+        // Optical wear status during 03 0b MulPPG acquisition is consumed by RawPpgStreamController.
+        is RingDecodedEvent.PpgWearStatus -> emptyList()
+
         // Half a frame carries nothing to act on; it exists only so the raw-packet log can mask it.
         is RingDecodedEvent.FramePending -> emptyList()
 

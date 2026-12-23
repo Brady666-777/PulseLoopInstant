@@ -127,6 +127,7 @@ sealed class RingDecodedEvent {
         is BloodPressureSample -> this._timestamp
         is BloodSugarSample -> this._timestamp
         is MulPpgWaveform -> this._timestamp
+        is PpgWearStatus -> this._timestamp
         is Unknown -> Instant.EPOCH
         is FramePending -> Instant.EPOCH
         is RejectedVitalResult -> Instant.EPOCH
@@ -529,6 +530,24 @@ sealed class RingDecodedEvent {
         override val kind = "mul_ppg_waveform"
         override val confidence = DecodeConfidence.KNOWN
         override val debugJSON = """{"sample_type":$sampleType,"seq":$seq,"count":${maxOf(green.size, ir.size, red.size)}}"""
+    }
+
+    /**
+     * `03 14` (`Constants.DATATYPE.AppECGPPGStatus` = 788, `DataUnpack.unpackAppEcgPpgStatus`):
+     * optical/ECG contact status pushed by YCBT rings during `03 0b` waveform acquisition.
+     * `ppgStatus`: `0x00` = worn, `0x01` = not worn, `0x02` = sensor fault. When `ppgStatus != 0`,
+     * the ring aborts visible LED activation and stops sending `06 0f` frames.
+     */
+    data class PpgWearStatus(
+        val ecgStatus: Int,
+        val ppgStatus: Int,
+        val _timestamp: Instant,
+    ) : RingDecodedEvent() {
+        val isWorn: Boolean get() = ppgStatus == 0x00
+        val isSensorFault: Boolean get() = ppgStatus == 0x02
+        override val kind = "ppg_wear_status"
+        override val confidence = DecodeConfidence.KNOWN
+        override val debugJSON = """{"ecg_status":$ecgStatus,"ppg_status":$ppgStatus}"""
     }
 
     /**

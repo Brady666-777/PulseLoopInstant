@@ -67,6 +67,8 @@ fun VitalsScreen(
     val scope = rememberCoroutineScope()
     var measuring by remember { mutableStateOf(false) }
     var showRawPpgDialog by remember { mutableStateOf(false) }
+    var showRawSpo2Dialog by remember { mutableStateOf(false) }
+    var showRawVascularDialog by remember { mutableStateOf(false) }
     val rawPpgState by (rawPpgController?.state?.collectAsState()
         ?: remember { mutableStateOf(com.pulseloop.ring.RawPpgLiveState()) })
     val showRawPpgEntry = rawPpgController != null && rawPpgState.isSupported && rawPpgState.isConnected
@@ -84,6 +86,7 @@ fun VitalsScreen(
     // Set alongside [measureFailed] when the CRP ring reported it wasn't on the finger, so the
     // failure copy tells the user to put the ring on rather than the generic "hold still" (issue #29).
     var measureNotWornHint by remember { mutableStateOf(false) }
+    var measureWeakSignalHint by remember { mutableStateOf(false) }
     var measureDisconnectedHint by remember { mutableStateOf(false) }
     var measureResultText by remember { mutableStateOf<String?>(null) }
     var measureNoticeText by remember { mutableStateOf<String?>(null) }
@@ -334,6 +337,7 @@ fun VitalsScreen(
                         measuringLabel = label
                         measureFailed = false
                         measureNotWornHint = false
+                        measureWeakSignalHint = false
                         measureDisconnectedHint = false
                         measureResultText = null
                         measureNoticeText = null
@@ -363,6 +367,7 @@ fun VitalsScreen(
                                 if (failed()) {
                                     measureFailed = true
                                     measureNotWornHint = coordinator.measureNotWorn
+                                    measureWeakSignalHint = coordinator.measureWeakSignal
                                     measureDisconnectedHint = coordinator.measureDisconnected
                                 } else if (resultMsg != null) {
                                     measureResultText = resultMsg
@@ -401,29 +406,9 @@ fun VitalsScreen(
                     val capLegs = remainingLegsLabel?.let { stringResource(R.string.vitals_caption_fmt, it) } ?: ""
                     val spotVitals = coordinator.measurableSpotVitals
                     if (showRawPpgEntry) {
-                        // YCBT rings use the Raw PPG entry below for verified optical HR & HRV,
-                        // avoiding firmware 03/2f HR/BP/HRV modes that can fabricate readings on
-                        // inanimate objects. Keep only the wear-prechecked SpO₂ spot control here.
-                        if (coordinator.canMeasureSpO2) {
-                            Button(
-                                enabled = !measuring,
-                                onClick = {
-                                    runMeasurement(
-                                        coordinator.spo2OnlyMeasureSeconds, labelSpo2,
-                                        caption = capSpo2,
-                                        failed = { coordinator.spo2State == failedState },
-                                    ) {
-                                        val spo2 = coordinator.measureSpO2Only()
-                                        spo2?.let { vitalsScreenContext.getString(R.string.vitals_done_spo2, it) }
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    if (measuring && measuringLabel == labelSpo2) stringResource(R.string.label_with_seconds, labelSpo2, remaining) else labelSpo2,
-                                    color = androidx.compose.ui.graphics.Color.White,
-                                )
-                            }
-                        }
+                        // YCBT rings use the dedicated Raw PPG / Raw SpO₂ / 100 Hz Vascular entries
+                        // directly below (real-time waveform, SQI, PI, and manual start), replacing
+                        // the legacy opaque firmware 03/2f spot buttons.
                     } else if (separateLegs) {
                       // Stacked, not side by side: this sits in the header Row beside the title,
                       // so a second Row here would be laid out horizontally and crush the title.
@@ -552,7 +537,7 @@ fun VitalsScreen(
                 Spacer(Modifier.height(10.dp))
                 FilledTonalButton(
                     onClick = { showRawPpgDialog = true },
-                    enabled = !measuring && !showRawPpgDialog,
+                    enabled = !measuring && !showRawPpgDialog && !showRawSpo2Dialog && !showRawVascularDialog,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -573,6 +558,60 @@ fun VitalsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.raw_ppg_entry_button),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = { showRawSpo2Dialog = true },
+                    enabled = !measuring && !showRawPpgDialog && !showRawSpo2Dialog && !showRawVascularDialog,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = PulseColors.cardSoft,
+                        contentColor = PulseColors.textPrimary,
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        PulseColors.spo2.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.WaterDrop,
+                        contentDescription = null,
+                        tint = PulseColors.spo2,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.raw_spo2_entry_button),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = { showRawVascularDialog = true },
+                    enabled = !measuring && !showRawPpgDialog && !showRawSpo2Dialog && !showRawVascularDialog,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = PulseColors.cardSoft,
+                        contentColor = PulseColors.textPrimary,
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        PulseColors.info.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MonitorHeart,
+                        contentDescription = null,
+                        tint = PulseColors.info,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.raw_vascular_entry_button),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -611,6 +650,8 @@ fun VitalsScreen(
                             stringResource(R.string.vitals_fail_disconnected)
                         measureNotWornHint ->
                             stringResource(R.string.vitals_fail_not_worn)
+                        measureWeakSignalHint ->
+                            stringResource(R.string.vitals_fail_weak_signal)
                         else ->
                             stringResource(R.string.vitals_fail_generic)
                     },
@@ -667,6 +708,21 @@ fun VitalsScreen(
             db = db,
             onSaved = { viewModel?.refreshNow() },
             onDismiss = { showRawPpgDialog = false },
+        )
+    }
+    if (showRawSpo2Dialog && rawPpgController != null) {
+        RawSpo2SpotDialog(
+            rawPpgController = rawPpgController,
+            db = db,
+            onSaved = { viewModel?.refreshNow() },
+            onDismiss = { showRawSpo2Dialog = false },
+        )
+    }
+    if (showRawVascularDialog && rawPpgController != null) {
+        RawVascularSpotDialog(
+            rawPpgController = rawPpgController,
+            db = db,
+            onDismiss = { showRawVascularDialog = false },
         )
     }
 }

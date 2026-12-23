@@ -143,6 +143,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dayItems(
         else -> item { SleepCarousel(sessions, state.dayBlocks, viewModel) }
     }
 
+    state.breathingReport?.let { report ->
+        item { SleepBreathingStabilityCard(report) }
+    }
+
     item {
         val summary = state.daySummary
         val fallback = state.coach
@@ -152,6 +156,113 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dayItems(
             chips = summary?.let { parseChipsJson(it.chipsJSON) } ?: fallback?.chips ?: emptyList(),
             onTap = { navController?.navigate("coach") },
         )
+    }
+}
+
+@Composable
+private fun SleepBreathingStabilityCard(
+    report: com.pulseloop.service.SleepBreathingAnalyzer.SleepBreathingReport,
+) {
+    val tierColor = when (report.tier) {
+        com.pulseloop.service.SleepBreathingAnalyzer.BreathingStabilityTier.OPTIMAL -> PulseColors.success
+        com.pulseloop.service.SleepBreathingAnalyzer.BreathingStabilityTier.MILD_VARIATION -> PulseColors.warning
+        com.pulseloop.service.SleepBreathingAnalyzer.BreathingStabilityTier.ELEVATED_VARIATION -> PulseColors.danger
+    }
+    val tierLabel = when (report.tier) {
+        com.pulseloop.service.SleepBreathingAnalyzer.BreathingStabilityTier.OPTIMAL -> stringResource(R.string.sleep_breathing_optimal)
+        com.pulseloop.service.SleepBreathingAnalyzer.BreathingStabilityTier.MILD_VARIATION -> stringResource(R.string.sleep_breathing_mild)
+        com.pulseloop.service.SleepBreathingAnalyzer.BreathingStabilityTier.ELEVATED_VARIATION -> stringResource(R.string.sleep_breathing_elevated)
+    }
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PulseColors.card)
+            .border(1.dp, PulseColors.borderSubtle, shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.sleep_breathing_title),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PulseColors.textPrimary,
+            )
+            Text(
+                text = tierLabel,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tierColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tierColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BreathingStatPill(
+                label = stringResource(R.string.sleep_breathing_odi3),
+                value = String.format(java.util.Locale.US, "%.1f/h", report.odi3PerHour),
+                accent = tierColor,
+                modifier = Modifier.weight(1f),
+            )
+            BreathingStatPill(
+                label = stringResource(R.string.sleep_breathing_min_spo2),
+                value = String.format(java.util.Locale.US, "%.0f%%", report.minSpo2Percent),
+                accent = PulseColors.spo2,
+                modifier = Modifier.weight(1f),
+            )
+            BreathingStatPill(
+                label = stringResource(R.string.sleep_breathing_avg_spo2),
+                value = String.format(java.util.Locale.US, "%.1f%%", report.avgSpo2Percent),
+                accent = PulseColors.info,
+                modifier = Modifier.weight(1f),
+            )
+            report.avgRespBrpm?.let { resp ->
+                BreathingStatPill(
+                    label = stringResource(R.string.sleep_breathing_resp_avg),
+                    value = String.format(java.util.Locale.US, "%.1f", resp),
+                    accent = PulseColors.sleep,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.sleep_breathing_footer, report.spo2SampleCount, report.dip3Count),
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = PulseColors.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun BreathingStatPill(
+    label: String,
+    value: String,
+    accent: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(PulseColors.cardSoft)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, fontSize = 10.sp, color = PulseColors.textMuted, maxLines = 1)
+        Text(value, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
     }
 }
 

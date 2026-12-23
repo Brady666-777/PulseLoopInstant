@@ -17,6 +17,7 @@ import com.pulseloop.service.DailyCalorieEstimator
 import com.pulseloop.service.DerivedStress
 import com.pulseloop.service.EstimatedSpo2
 import com.pulseloop.service.HeartRateZones
+import com.pulseloop.service.ReadinessAndRadarEngine
 import com.pulseloop.service.SleepCoach
 import com.pulseloop.service.SleepInsights
 import com.pulseloop.service.SleepRangeKey
@@ -80,6 +81,12 @@ class TodayViewModel(
         val steps7d: List<Int> = emptyList(),
         /** Latest "today" coach summary card, when the coach has generated one. */
         val coachSummary: CoachSummaryEntity? = null,
+        /** Personal 30-day Skin Temperature Δ°C baseline & trend. */
+        val skinTempBaseline: ReadinessAndRadarEngine.SkinTempBaseline? = null,
+        /** Multi-signal Daily Readiness Score (0–100) with contributor breakdown. */
+        val readiness: ReadinessAndRadarEngine.ReadinessResult? = null,
+        /** Multi-signal physiological strain detector against personal baselines. */
+        val symptomRadar: ReadinessAndRadarEngine.SymptomRadarResult? = null,
     )
 
     private val _state = MutableStateFlow(TodayState())
@@ -208,6 +215,105 @@ class TodayViewModel(
                 kotlinx.coroutines.delay(5000)
             }
         }
+        // Reactive Readiness, Skin Temp Δ°C baseline & Symptom Radar (honors DemoDataPolicy).
+        viewModelScope.launch {
+            combine(
+                todayStart,
+                db.measurementDao().changeFlow().conflate(),
+                db.sleepSessionDao().recentFlow(3).conflate(),
+                db.activityDailyDao().recentFlow(3).conflate(),
+                stepSourcePrefs.preferPhoneFlow(),
+            ) { today, _, _, _, preferPhone -> today to preferPhone }
+                .conflate()
+                .collect { (today, preferPhone) ->
+                    try {
+                        val nowMs = System.currentTimeMillis()
+                        val tzOffsetMs = ZoneId.systemDefault().rules
+                            .getOffset(Instant.ofEpochMilli(nowMs)).totalSeconds * 1000L
+                        val windowStart = today - (ReadinessAndRadarEngine.BASELINE_WINDOW_DAYS + 1) * ReadinessAndRadarEngine.DAY_MS
+
+                        suspend fun series(kind: MeasurementKind): List<ReadinessAndRadarEngine.TimestampedValue> {
+                            val dao = db.measurementDao()
+                            val rows = if (dao.hasReal(kind.name)) {
+                                dao.rangeReal(kind.name, windowStart, nowMs)
+                            } else {
+                                dao.range(kind.name, windowStart, nowMs)
+                            }
+                            return rows.map { ReadinessAndRadarEngine.TimestampedValue(it.timestamp, it.value) }
+                        }
+
+                        val hrSeries = series(MeasurementKind.HEART_RATE)
+                        val hrvSeries = series(MeasurementKind.HRV)
+                        val tempSeries = series(MeasurementKind.TEMPERATURE)
+                        val respSeries = series(MeasurementKind.RESPIRATORY_RATE)
+
+                        val recent24hStart = nowMs - ReadinessAndRadarEngine.DAY_MS
+                        val currentRhr = HeartRateZones.restingHeartRate(
+                            hrSeries.filter { it.timestampMs >= recent24hStart }.map { it.value },
+                        )
+                        val rhrBaseline = ReadinessAndRadarEngine.computeRestingHrBaseline(hrSeries, today, tzOffsetMs)
+
+                        val currentHrv = ReadinessAndRadarEngine.median(
+                            hrvSeries.filter { it.timestampMs >= recent24hStart }.map { it.value },
+                        )
+                        val hrvBaseline = ReadinessAndRadarEngine.computeHrvBaseline(hrvSeries, today, tzOffsetMs)
+
+                        val currentResp = ReadinessAndRadarEngine.median(
+                            respSeries.filter { it.timestampMs >= recent24hStart }.map { it.value },
+                        )
+                        val respBaseline = ReadinessAndRadarEngine.computeRespiratoryBaseline(respSeries, today, tzOffsetMs)
+
+                        val tempBaseline = ReadinessAndRadarEngine.computeSkinTempBaseline(tempSeries, today, tzOffsetMs)
+
+                        // Last night's sleep (respecting DemoDataPolicy: real wins).
+                        val sleepDao = db.sleepSessionDao()
+                        val refNight = TimeUtil.referenceNightLocal()
+                        val recentSleep = if (sleepDao.hasReal()) sleepDao.recentReal(5) else sleepDao.recent(5)
+                        val lastNight = recentSleep
+                            .filter { it.date == refNight }
+                            .maxByOrNull { it.totalMinutes }
+                            ?: recentSleep.firstOrNull { it.date >= refNight - ReadinessAndRadarEngine.DAY_MS }
+                        val sleepScoreResult = lastNight?.let { session ->
+                            val blocks = db.sleepStageBlockDao().forSession(session.id)
+                            SleepScore.calculate(session, blocks)
+                        }
+
+                        // Previous day's activity load (respecting DemoDataPolicy: real wins).
+                        val actDao = db.activityDailyDao()
+                        val recentAct = if (actDao.hasReal()) actDao.recentReal(5) else actDao.recent(5)
+                        val yesterdayKey = today - ReadinessAndRadarEngine.DAY_MS
+                        val yesterdayRow = recentAct.firstOrNull { it.date == yesterdayKey }
+                        val prevDaySteps = yesterdayRow?.let { com.pulseloop.data.DisplaySteps.count(it, preferPhone) }
+                        val stepGoal = _state.value.stepGoal
+
+                        val inputs = ReadinessAndRadarEngine.ReadinessInputs(
+                            restingHr = currentRhr,
+                            restingHrBaseline = rhrBaseline,
+                            hrvMs = currentHrv,
+                            hrvBaselineMs = hrvBaseline,
+                            tempDeltaC = tempBaseline?.deltaC,
+                            latestTempC = tempBaseline?.latestTempC,
+                            tempBaselineC = tempBaseline?.baselineC,
+                            sleepScore = sleepScoreResult?.score,
+                            sleepMinutes = lastNight?.totalMinutes?.takeIf { it > 0 },
+                            previousDaySteps = prevDaySteps,
+                            stepGoal = stepGoal,
+                            respiratoryRateBrpm = currentResp,
+                            respiratoryRateBaselineBrpm = respBaseline,
+                        )
+                        val readiness = ReadinessAndRadarEngine.computeReadiness(inputs)
+                        val radar = ReadinessAndRadarEngine.computeSymptomRadar(inputs)
+
+                        _state.update {
+                            it.copy(
+                                skinTempBaseline = tempBaseline,
+                                readiness = readiness,
+                                symptomRadar = radar,
+                            )
+                        }
+                    } catch (_: Exception) {}
+                }
+        }
     }
 }
 
@@ -254,6 +360,8 @@ class SleepViewModel(
         // LLM summaries when present (fallback = the scripted coach above)
         val daySummary: CoachSummaryEntity? = null,
         val rangeSummary: CoachSummaryEntity? = null,
+        /** Overnight SpO₂ ODI-3/4 & respiratory stability report for the shown day's primary sleep. */
+        val breathingReport: com.pulseloop.service.SleepBreathingAnalyzer.SleepBreathingReport? = null,
     )
 
     private val _state = MutableStateFlow(SleepState())
@@ -315,11 +423,36 @@ class SleepViewModel(
         val shownRing = shownAll.filterNot { DemoDataPolicy.isDemo(it.sourceRaw) }
         val daySessions = (if (shownRing.isNotEmpty()) shownRing else shownAll).sortedBy { it.startAt }
         val dayBlocks = daySessions.associate { it.id to blocksFor(it.id) }
-        // The primary (longest) session drives the scripted day-level coach fallback.
+        // The primary (longest) session drives the scripted day-level coach fallback & breathing stability.
         val primary = daySessions.maxByOrNull { it.totalMinutes }
         val dayCoach = if (primary != null)
             SleepInsights.dayCoach(primary, dayBlocks[primary.id] ?: emptyList(), steps)
         else SleepInsights.dayNoDataCoach
+        val breathingReport = primary?.let { session ->
+            try {
+                val mDao = db.measurementDao()
+                val margin = 15 * 60_000L
+                val s0 = session.startAt - margin
+                val s1 = session.endAt + margin
+                val spo2Rows = if (mDao.hasReal(MeasurementKind.SPO2.name)) {
+                    mDao.rangeReal(MeasurementKind.SPO2.name, s0, s1)
+                } else {
+                    mDao.range(MeasurementKind.SPO2.name, s0, s1)
+                }
+                val respRows = if (mDao.hasReal(MeasurementKind.RESPIRATORY_RATE.name)) {
+                    mDao.rangeReal(MeasurementKind.RESPIRATORY_RATE.name, s0, s1)
+                } else {
+                    mDao.range(MeasurementKind.RESPIRATORY_RATE.name, s0, s1)
+                }
+                com.pulseloop.service.SleepBreathingAnalyzer.analyze(
+                    sleepStartMs = session.startAt,
+                    sleepEndMs = session.endAt,
+                    asleepMinutes = session.totalMinutes,
+                    spo2Samples = spo2Rows.map { ReadinessAndRadarEngine.TimestampedValue(it.timestamp, it.value) },
+                    respSamples = respRows.map { ReadinessAndRadarEngine.TimestampedValue(it.timestamp, it.value) },
+                )
+            } catch (_: Exception) { null }
+        }
         val earliest = try { db.sleepSessionDao().earliestDay() } catch (_: Exception) { null }
         val maxOffset = maxDayOffset(earliest)
 
@@ -391,6 +524,7 @@ class SleepViewModel(
                 goalMinutes = goal,
                 daySummary = daySummary,
                 rangeSummary = rangeSummary,
+                breathingReport = breathingReport,
             )
         }
     }
@@ -506,6 +640,8 @@ class ActivityViewModel(
         val caloriesGoal: Int = UserGoalEntity.DEFAULT_CALORIES,
         val sleepMinutesGoal: Int = 480,
         val workoutsPerWeekGoal: Int = 4,
+        /** Estimated Cardio Fitness (VO₂ Max) from recent workouts, ring, or RHR ratio. */
+        val vo2Max: com.pulseloop.service.Vo2MaxEstimator.Vo2MaxResult? = null,
     )
 
     private val _state = MutableStateFlow(ActivityState())
@@ -576,7 +712,14 @@ class ActivityViewModel(
         }
         viewModelScope.launch {
             db.activitySessionDao().recentFlow(200).collect { sessions ->
-                _state.update { it.copy(finishedWorkouts = sessions.filter { s -> s.statusRaw == "finished" }) }
+                val finished = sessions.filter { s -> s.statusRaw == "finished" }
+                _state.update { it.copy(finishedWorkouts = finished) }
+                refreshVo2Max(finished)
+            }
+        }
+        viewModelScope.launch {
+            db.measurementDao().changeFlow().conflate().collect {
+                refreshVo2Max(_state.value.finishedWorkouts)
             }
         }
         viewModelScope.launch { refreshMaxDayOffset() }
@@ -586,6 +729,50 @@ class ActivityViewModel(
                 db.userGoalDao().getFlow().collect { if (it != null) reloadGoals() }
             } catch (_: Exception) {}
         }
+    }
+
+    private suspend fun refreshVo2Max(finished: List<ActivitySessionEntity>) {
+        try {
+            val profile = db.userProfileDao().get()
+            val mDao = db.measurementDao()
+            val nowMs = System.currentTimeMillis()
+            val hrStart = nowMs - 14 * ReadinessAndRadarEngine.DAY_MS
+            val hrRows = if (mDao.hasReal(MeasurementKind.HEART_RATE.name)) {
+                mDao.rangeReal(MeasurementKind.HEART_RATE.name, hrStart, nowMs)
+            } else {
+                mDao.range(MeasurementKind.HEART_RATE.name, hrStart, nowMs)
+            }
+            val rhr = HeartRateZones.restingHeartRate(hrRows.map { it.value })
+            val ringVo2 = if (mDao.hasReal(MeasurementKind.VO2MAX.name)) {
+                mDao.latestReal(MeasurementKind.VO2MAX.name)?.value
+            } else {
+                mDao.latest(MeasurementKind.VO2MAX.name)
+            }
+            val cutoff90d = nowMs - 90 * ReadinessAndRadarEngine.DAY_MS
+            val samples = finished
+                .filter { it.startedAt >= cutoff90d }
+                .mapNotNull { s ->
+                    val end = s.endedAt ?: return@mapNotNull null
+                    val dist = s.distanceMeters ?: return@mapNotNull null
+                    val hr = s.avgHeartRate ?: return@mapNotNull null
+                    val activeMin = ((end - s.startedAt) / 1000.0 - s.totalPauseSeconds) / 60.0
+                    if (activeMin <= 0.0) null
+                    else com.pulseloop.service.Vo2MaxEstimator.WorkoutSample(
+                        type = s.type,
+                        activeMinutes = activeMin,
+                        distanceMeters = dist,
+                        avgHeartRate = hr,
+                    )
+                }
+            val est = com.pulseloop.service.Vo2MaxEstimator.estimate(
+                ageYears = profile?.age,
+                sex = profile?.sex,
+                restingHrBpm = rhr,
+                workouts = samples,
+                ringReportedVo2Max = ringVo2,
+            )
+            _state.update { it.copy(vo2Max = est) }
+        } catch (_: Exception) {}
     }
 
     /**

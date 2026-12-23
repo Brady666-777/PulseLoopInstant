@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import com.pulseloop.data.PulseLoopDatabase
 import com.pulseloop.mqtt.MqttLivePublisher
 import com.pulseloop.ring.MeasurementKind
 import com.pulseloop.ring.PpgDspEngine
+import com.pulseloop.ring.RawPpgMode
 import com.pulseloop.ring.RawPpgSpotSettler
 import com.pulseloop.ring.RawPpgSpotSnapshot
 import com.pulseloop.ring.RawPpgStreamController
@@ -75,6 +78,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 private enum class RawPpgSpotPhase {
+    IDLE,
     MEASURING,
     FINISHED,
 }
@@ -90,20 +94,57 @@ fun RawPpgSpotDialog(
     val scope = rememberCoroutineScope()
     val rawPpgState by rawPpgController.state.collectAsState()
 
-    var phase by remember { mutableStateOf(RawPpgSpotPhase.MEASURING) }
+    var phase by remember { mutableStateOf(RawPpgSpotPhase.IDLE) }
+    var selectedDurationSeconds by remember { mutableIntStateOf(RawPpgSpotSettler.SPOT_DURATION_SECONDS) }
+    var selectedSampleRateHz by remember { mutableIntStateOf(100) }
     var remainingSeconds by remember { mutableIntStateOf(RawPpgSpotSettler.SPOT_DURATION_SECONDS) }
     var settledResult by remember { mutableStateOf<RawPpgSpotSnapshot?>(null) }
     var savedToRoom by remember { mutableStateOf(false) }
     var savedWithHrv by remember { mutableStateOf(false) }
     var frozenWaveform by remember { mutableStateOf<List<Float>>(emptyList()) }
     var frozenTotalBeats by remember { mutableIntStateOf(0) }
+    var frozenCleanCoverage by remember { mutableStateOf<Double?>(null) }
     var startFailed by remember { mutableStateOf(false) }
     var disconnectedDuringRun by remember { mutableStateOf(false) }
+    var wearRejectedDuringRun by remember { mutableStateOf(false) }
+    var sensorFaultDuringRun by remember { mutableStateOf(false) }
     var completedOnce by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
-    val settler = remember { RawPpgSpotSettler() }
+    var settler by remember { mutableStateOf(RawPpgSpotSettler()) }
 
-    fun finishAndPersist(disconnected: Boolean = false) {
+    fun startMeasurement() {
+        rawPpgController.release(RawPpgStreamController.TOKEN_SPOT_MEASURE)
+        settler = RawPpgSpotSettler()
+        remainingSeconds = selectedDurationSeconds
+        settledResult = null
+        savedToRoom = false
+        savedWithHrv = false
+        frozenWaveform = emptyList()
+        frozenTotalBeats = 0
+        frozenCleanCoverage = null
+        startFailed = false
+        disconnectedDuringRun = false
+        wearRejectedDuringRun = false
+        sensorFaultDuringRun = false
+        completedOnce = false
+        val acquired = rawPpgController.acquire(
+            token = RawPpgStreamController.TOKEN_SPOT_MEASURE,
+            mode = RawPpgMode.GREEN_IR,
+            requestedSampleRateHz = selectedSampleRateHz,
+        )
+        if (!acquired) {
+            startFailed = true
+            phase = RawPpgSpotPhase.FINISHED
+        } else {
+            phase = RawPpgSpotPhase.MEASURING
+        }
+    }
+
+    fun finishAndPersist(
+        disconnected: Boolean = false,
+        wearRejected: Boolean = false,
+        sensorFault: Boolean = false,
+    ) {
         if (completedOnce) return
         completedOnce = true
         val preReleaseState = rawPpgController.flush()
@@ -112,8 +153,11 @@ fun RawPpgSpotDialog(
         }
         val settled = settler.settle(preReleaseState)
         frozenTotalBeats = maxOf(preReleaseState.totalBeats, frozenTotalBeats, settled?.totalBeats ?: 0)
+        frozenCleanCoverage = settled?.cleanWindowCoverage ?: preReleaseState.cleanWindowCoverage ?: frozenCleanCoverage
         settledResult = settled
         disconnectedDuringRun = disconnected
+        wearRejectedDuringRun = wearRejected
+        sensorFaultDuringRun = sensorFault
         rawPpgController.release(RawPpgStreamController.TOKEN_SPOT_MEASURE)
         phase = RawPpgSpotPhase.FINISHED
         if (settled != null && db != null) {
@@ -134,11 +178,6 @@ fun RawPpgSpotDialog(
     }
 
     DisposableEffect(rawPpgController) {
-        val acquired = rawPpgController.acquire(RawPpgStreamController.TOKEN_SPOT_MEASURE)
-        if (!acquired) {
-            startFailed = true
-            phase = RawPpgSpotPhase.FINISHED
-        }
         onDispose {
             rawPpgController.release(RawPpgStreamController.TOKEN_SPOT_MEASURE)
         }
@@ -152,9 +191,16 @@ fun RawPpgSpotDialog(
         if (rawPpgState.totalBeats > frozenTotalBeats) {
             frozenTotalBeats = rawPpgState.totalBeats
         }
+        if (rawPpgState.cleanWindowCoverage != null) {
+            frozenCleanCoverage = rawPpgState.cleanWindowCoverage
+        }
         settler.record(rawPpgState)
         if (rawPpgState.isStreaming && rawPpgState.sampleCount > 0L) {
             MqttLivePublisher.onRawPpgUpdated(context, rawPpgState)
+        }
+        if (rawPpgState.wearRejected) {
+            finishAndPersist(wearRejected = true, sensorFault = rawPpgState.sensorFault)
+            return@LaunchedEffect
         }
         if (!rawPpgState.isConnected || !rawPpgState.isSupported) {
             finishAndPersist(disconnected = true)
@@ -172,6 +218,8 @@ fun RawPpgSpotDialog(
         }
     }
 
+    val canSelectConfig = phase != RawPpgSpotPhase.MEASURING
+    val canSelectDuration = canSelectConfig || (!startFailed && !rawPpgState.isLocked)
     val isArtifact = rawPpgState.isArtifact ||
         (rawPpgState.sqi != null && rawPpgState.sqi!! < PpgDspEngine.DEFAULT_SQI_THRESHOLD)
 
@@ -189,6 +237,26 @@ fun RawPpgSpotDialog(
         rawPpgState.sdnnMs
     } else {
         settledResult?.sdnnMs
+    }
+    val displayPnn50 = if (phase == RawPpgSpotPhase.MEASURING) {
+        rawPpgState.pnn50Percent
+    } else {
+        settledResult?.pnn50Percent
+    }
+    val displayMeanIbi = if (phase == RawPpgSpotPhase.MEASURING) {
+        rawPpgState.meanIbiMs
+    } else {
+        settledResult?.meanIbiMs
+    }
+    val displayCleanCoverage = if (phase == RawPpgSpotPhase.MEASURING) {
+        rawPpgState.cleanWindowCoverage
+    } else {
+        settledResult?.cleanWindowCoverage ?: frozenCleanCoverage
+    }
+    val displayRespRate = if (phase == RawPpgSpotPhase.MEASURING) {
+        rawPpgState.respiratoryRateBrpm
+    } else {
+        settledResult?.respiratoryRateBrpm
     }
 
     Dialog(
@@ -243,10 +311,10 @@ fun RawPpgSpotDialog(
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (phase == RawPpgSpotPhase.MEASURING) {
-                                    stringResource(R.string.raw_ppg_seconds_remaining, remainingSeconds)
-                                } else {
-                                    stringResource(R.string.raw_ppg_status_finished)
+                                text = when (phase) {
+                                    RawPpgSpotPhase.IDLE -> stringResource(R.string.raw_ppg_status_ready)
+                                    RawPpgSpotPhase.MEASURING -> stringResource(R.string.raw_ppg_seconds_remaining, remainingSeconds)
+                                    RawPpgSpotPhase.FINISHED -> stringResource(R.string.raw_ppg_status_finished)
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -275,11 +343,197 @@ fun RawPpgSpotDialog(
                     }
                 }
 
+                // 30s / 60s sampling duration toggle (selectable prior to lock-in)
+                if (!startFailed) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PulseColors.cardSoft)
+                            .border(1.dp, PulseColors.borderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.raw_ppg_duration_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PulseColors.textPrimary,
+                            )
+                            Text(
+                                text = if (canSelectDuration) {
+                                    stringResource(R.string.raw_ppg_duration_hint)
+                                } else {
+                                    stringResource(R.string.raw_ppg_duration_locked, selectedDurationSeconds)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PulseColors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val durationOptions = listOf(
+                                RawPpgSpotSettler.SPOT_DURATION_SECONDS,
+                                RawPpgSpotSettler.EXTENDED_SPOT_DURATION_SECONDS,
+                            )
+                            for (option in durationOptions) {
+                                val selected = selectedDurationSeconds == option
+                                val bgColor = when {
+                                    selected && canSelectDuration -> PulseColors.accent
+                                    selected -> PulseColors.elevated
+                                    else -> PulseColors.secondaryBackground
+                                }
+                                val borderColor = when {
+                                    selected && canSelectDuration -> PulseColors.accent
+                                    selected -> PulseColors.borderStrong
+                                    else -> PulseColors.borderSubtle
+                                }
+                                val textColor = when {
+                                    selected && canSelectDuration -> Color.White
+                                    selected -> PulseColors.textPrimary
+                                    canSelectDuration -> PulseColors.textSecondary
+                                    else -> PulseColors.textMuted
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(bgColor)
+                                        .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+                                        .then(
+                                            if (canSelectDuration && !selected) {
+                                                Modifier.clickable {
+                                                    if (phase == RawPpgSpotPhase.MEASURING) {
+                                                        val elapsed = (selectedDurationSeconds - remainingSeconds).coerceAtLeast(0)
+                                                        selectedDurationSeconds = option
+                                                        remainingSeconds = (option - elapsed).coerceAtLeast(1)
+                                                    } else {
+                                                        selectedDurationSeconds = option
+                                                        remainingSeconds = option
+                                                    }
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.raw_ppg_duration_option, option),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = textColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 25 Hz / 100 Hz sample rate toggle (default 100 Hz for HRV precision)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PulseColors.cardSoft)
+                            .border(1.dp, PulseColors.borderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val activeRateHz = if (phase == RawPpgSpotPhase.MEASURING) {
+                            rawPpgState.effectiveSampleRateHz.toInt()
+                        } else {
+                            selectedSampleRateHz
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.raw_ppg_rate_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PulseColors.textPrimary,
+                            )
+                            Text(
+                                text = stringResource(R.string.raw_ppg_rate_hint_hrv, activeRateHz),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PulseColors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (rate in listOf(25, 100)) {
+                                val selected = selectedSampleRateHz == rate
+                                val bgColor = when {
+                                    selected && canSelectConfig -> PulseColors.accent
+                                    selected -> PulseColors.elevated
+                                    else -> PulseColors.secondaryBackground
+                                }
+                                val borderColor = when {
+                                    selected && canSelectConfig -> PulseColors.accent
+                                    selected -> PulseColors.borderStrong
+                                    else -> PulseColors.borderSubtle
+                                }
+                                val textColor = when {
+                                    selected && canSelectConfig -> Color.White
+                                    selected -> PulseColors.textPrimary
+                                    canSelectConfig -> PulseColors.textSecondary
+                                    else -> PulseColors.textMuted
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(bgColor)
+                                        .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+                                        .clickable(enabled = canSelectConfig && !selected) {
+                                            selectedSampleRateHz = rate
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.raw_ppg_rate_option, rate),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = textColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Status / Lock-in / SQI Banner
                 when {
+                    phase == RawPpgSpotPhase.IDLE -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(PulseColors.cardSoft)
+                                .border(1.dp, PulseColors.borderSubtle, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.raw_ppg_ready_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PulseColors.textPrimary,
+                            )
+                            Text(
+                                text = stringResource(R.string.raw_ppg_ready_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PulseColors.textSecondary,
+                            )
+                        }
+                    }
+
                     phase == RawPpgSpotPhase.MEASURING && !rawPpgState.isLocked -> {
                         val lockElapsed = maxOf(
-                            RawPpgSpotSettler.SPOT_DURATION_SECONDS - remainingSeconds,
+                            selectedDurationSeconds - remainingSeconds,
                             rawPpgState.elapsedSeconds.toInt(),
                         ).coerceIn(0, 6)
                         Row(
@@ -373,11 +627,13 @@ fun RawPpgSpotDialog(
 
                     else -> {
                         val bannerColor = when {
-                            startFailed || disconnectedDuringRun || settledResult == null -> PulseColors.warning
+                            startFailed || disconnectedDuringRun || wearRejectedDuringRun || settledResult == null -> PulseColors.warning
                             else -> PulseColors.success
                         }
                         val summaryTitle = when {
                             startFailed -> stringResource(R.string.raw_ppg_summary_no_ring)
+                            sensorFaultDuringRun && settledResult == null -> stringResource(R.string.raw_ppg_summary_sensor_fault)
+                            wearRejectedDuringRun && settledResult == null -> stringResource(R.string.raw_ppg_summary_not_worn)
                             disconnectedDuringRun && settledResult == null -> stringResource(R.string.raw_ppg_summary_disconnected)
                             settledResult == null -> stringResource(R.string.raw_ppg_summary_insufficient)
                             savedToRoom && savedWithHrv -> stringResource(R.string.raw_ppg_summary_saved)
@@ -484,6 +740,80 @@ fun RawPpgSpotDialog(
                     )
                 }
 
+                // Secondary HRV & Signal Quality row: pNN50 / Mean IBI / Clean SQI coverage
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RawPpgMetricTile(
+                        label = stringResource(R.string.raw_ppg_metric_pnn50),
+                        sublabel = stringResource(R.string.raw_ppg_metric_pnn50_hint),
+                        value = displayPnn50?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
+                        unit = stringResource(R.string.raw_ppg_unit_percent),
+                        accent = PulseColors.hrv,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RawPpgMetricTile(
+                        label = stringResource(R.string.raw_ppg_metric_mean_ibi),
+                        sublabel = stringResource(R.string.raw_ppg_metric_mean_ibi_hint),
+                        value = displayMeanIbi?.let { String.format(Locale.US, "%.0f", it) } ?: "--",
+                        unit = stringResource(R.string.unit_ms),
+                        accent = PulseColors.info,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RawPpgMetricTile(
+                        label = stringResource(R.string.raw_ppg_metric_clean_coverage),
+                        sublabel = stringResource(R.string.raw_ppg_metric_clean_coverage_hint),
+                        value = displayCleanCoverage?.let { String.format(Locale.US, "%.0f", it * 100.0) } ?: "--",
+                        unit = stringResource(R.string.raw_ppg_unit_percent),
+                        accent = PulseColors.success,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // On-device Respiratory Rate row (RSA + IR baseline modulation, 0.12–0.45 Hz)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PulseColors.cardSoft)
+                        .border(1.dp, PulseColors.borderSubtle, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.raw_ppg_metric_resp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PulseColors.textPrimary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_metric_resp_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PulseColors.textMuted,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = displayRespRate?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (displayRespRate != null) PulseColors.spo2 else PulseColors.textMuted,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_unit_brpm),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PulseColors.textSecondary,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
+                }
+
                 AnimatedVisibility(visible = showGuide) {
                     Column(
                         modifier = Modifier
@@ -516,6 +846,21 @@ fun RawPpgSpotDialog(
                             color = PulseColors.textSecondary,
                         )
                         Text(
+                            text = stringResource(R.string.raw_ppg_guide_pnn50),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_mean_ibi),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                        Text(
+                            text = stringResource(R.string.raw_ppg_guide_resp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseColors.textSecondary,
+                        )
+                        Text(
                             text = stringResource(R.string.raw_ppg_guide_sqi_led),
                             style = MaterialTheme.typography.bodySmall,
                             color = PulseColors.textSecondary,
@@ -524,40 +869,70 @@ fun RawPpgSpotDialog(
                 }
 
                 // Progress + Action button
-                if (phase == RawPpgSpotPhase.MEASURING) {
-                    val progress = (
-                        (RawPpgSpotSettler.SPOT_DURATION_SECONDS - remainingSeconds).toFloat() /
-                            RawPpgSpotSettler.SPOT_DURATION_SECONDS.toFloat()
-                        ).coerceIn(0f, 1f)
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = if (isArtifact) PulseColors.danger else PulseColors.success,
-                        trackColor = PulseColors.cardSoft,
-                    )
-                    Button(
-                        onClick = { finishAndPersist() },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PulseColors.elevated,
-                            contentColor = PulseColors.textPrimary,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.raw_ppg_stop_and_settle))
+                when (phase) {
+                    RawPpgSpotPhase.IDLE -> {
+                        Button(
+                            onClick = { startMeasurement() },
+                            enabled = rawPpgState.isConnected && rawPpgState.isSupported,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PulseColors.accent,
+                                contentColor = Color.White,
+                            ),
+                        ) {
+                            Text(stringResource(R.string.raw_ppg_start_measurement))
+                        }
                     }
-                } else {
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PulseColors.accent,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.raw_ppg_done))
+
+                    RawPpgSpotPhase.MEASURING -> {
+                        val progress = (
+                            (selectedDurationSeconds - remainingSeconds).toFloat() /
+                                selectedDurationSeconds.toFloat()
+                            ).coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = if (isArtifact) PulseColors.danger else PulseColors.success,
+                            trackColor = PulseColors.cardSoft,
+                        )
+                        Button(
+                            onClick = { finishAndPersist() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PulseColors.elevated,
+                                contentColor = PulseColors.textPrimary,
+                            ),
+                        ) {
+                            Text(stringResource(R.string.raw_ppg_stop_and_settle))
+                        }
+                    }
+
+                    RawPpgSpotPhase.FINISHED -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { startMeasurement() },
+                                enabled = rawPpgState.isConnected && rawPpgState.isSupported,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.raw_ppg_measure_again))
+                            }
+                            Button(
+                                onClick = onDismiss,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = PulseColors.accent,
+                                    contentColor = Color.White,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.raw_ppg_done))
+                            }
+                        }
                     }
                 }
             }

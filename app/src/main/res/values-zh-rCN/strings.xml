@@ -42,6 +42,7 @@
     <string name="vitals_caption_spo2_live">请保持静止 — 实时血氧：%1$d%%…</string>
     <string name="vitals_fail_disconnected">测量期间戒指连接断开。</string>
     <string name="vitals_fail_not_worn">戒指未检测到佩戴状态。请戴紧贴合手指后重试。</string>
+    <string name="vitals_fail_weak_signal">信号过弱，已在超时前提前结束。请调整戒指佩戴贴合度并保持手部静止后重试。</string>
     <string name="vitals_fail_generic">未能获取稳定读数。请保持戒指贴合且手部静止后重试。</string>
     <string name="vitals_done_hr">心率测量完成：%1$d bpm · 已保存</string>
     <string name="vitals_done_spo2">血氧测量完成：%1$d%% · 已保存</string>
@@ -1315,9 +1316,13 @@
     <string name="language_zh_cn">简体中文</string>
     <string name="language_russian">Русский</string>
     <!-- Raw PPG spot measurement -->
-    <string name="raw_ppg_entry_button">Raw PPG (30s) · 高精度脉搏点测</string>
+    <string name="raw_ppg_entry_button">Raw PPG (30s / 60s) · 高精度脉搏点测</string>
     <string name="raw_ppg_dialog_title">Raw PPG 高精度点测</string>
     <string name="raw_ppg_dialog_subtitle">25 Hz 双路光电 · 亚采样插值与 SQI</string>
+    <string name="raw_ppg_duration_label">采集时长</string>
+    <string name="raw_ppg_duration_hint">锁定前可切换 · 60s 采集更多心搏</string>
+    <string name="raw_ppg_duration_locked">已锁定 · %1$ds</string>
+    <string name="raw_ppg_duration_option">%1$ds</string>
     <string name="raw_ppg_seconds_remaining">%1$ds</string>
     <string name="raw_ppg_status_finished">已结束</string>
     <string name="raw_ppg_close_desc">关闭</string>
@@ -1328,6 +1333,8 @@
     <string name="raw_ppg_signal_good">信号质量良好 · 有效脉搏跟踪中</string>
     <string name="raw_ppg_summary_no_ring">未检测到已连接的 YCBT 戒指</string>
     <string name="raw_ppg_summary_disconnected">蓝牙连接断开，未能采集到有效平稳脉搏</string>
+    <string name="raw_ppg_summary_not_worn">戒指检测到未佩戴，光学灯未开启。请戴紧戒指并让内侧传感器紧贴皮肤后重试。</string>
+    <string name="raw_ppg_summary_sensor_fault">戒指上报光电传感器异常。请擦拭内侧传感器窗口或重启戒指后重试。</string>
     <string name="raw_ppg_summary_insufficient">有效平稳脉搏不足（需锁定 ≥ 6s 且 SQI ≥ 0.85），未写入记录</string>
     <string name="raw_ppg_summary_saved">测量完成，已将有效平稳段 HR 与 HRV 写入记录</string>
     <string name="raw_ppg_summary_saved_hr_only">测量完成，已写入 HR（有效平稳拍数不足，未记录 HRV）</string>
@@ -1338,15 +1345,173 @@
     <string name="raw_ppg_metric_hr">插值 HR</string>
     <string name="raw_ppg_metric_rmssd">RMSSD</string>
     <string name="raw_ppg_metric_sdnn">SDNN</string>
+    <string name="raw_ppg_metric_pnn50">pNN50</string>
+    <string name="raw_ppg_metric_mean_ibi">平均 IBI</string>
+    <string name="raw_ppg_metric_clean_coverage">平稳覆盖</string>
     <string name="raw_ppg_metric_hr_hint">平均心率</string>
     <string name="raw_ppg_metric_rmssd_hint">副交感 · 恢复</string>
     <string name="raw_ppg_metric_sdnn_hint">总体节律波动</string>
+    <string name="raw_ppg_metric_pnn50_hint">相邻差 &gt; 50 ms</string>
+    <string name="raw_ppg_metric_mean_ibi_hint">平均心搏间隔</string>
+    <string name="raw_ppg_metric_clean_coverage_hint">有效平稳占比</string>
+    <string name="raw_ppg_unit_percent">%</string>
     <string name="raw_ppg_info_desc">指标说明</string>
     <string name="raw_ppg_guide_title">指标与灯光说明</string>
     <string name="raw_ppg_guide_hr">• 插值 HR：对 25 Hz 绿光脉搏波峰做抛物线亚采样插值得到的平均心率（bpm）。</string>
-    <string name="raw_ppg_guide_rmssd">• RMSSD：相邻两次心跳间隔差值的均方根（ms），主要反映副交感神经活性与短期放松/恢复能力；安静平稳时越高通常越放松。</string>
-    <string name="raw_ppg_guide_sdnn">• SDNN：窗口内全部有效心搏间隔的标准差（ms），反映整体自主神经调节波动；结算时主库 HRV 优先保存 SDNN（与戒指日常记录口径一致）。</string>
+    <string name="raw_ppg_guide_rmssd">• RMSSD：相邻两次心跳间隔差值的均方根（ms），反映副交感神经活性与短期恢复能力；结算时优先作为主库 HRV 保存。</string>
+    <string name="raw_ppg_guide_sdnn">• SDNN：窗口内全部有效心搏间隔的标准差（ms），反映整体自主神经调节波动；若 RMSSD 不可用则作为兜底 HRV 保存。</string>
+    <string name="raw_ppg_guide_pnn50">• pNN50：相邻有效心搏间隔差值大于 50 ms 的比例（%），跨运动伪影或丢包断点的相邻拍不计入。</string>
+    <string name="raw_ppg_guide_mean_ibi">• 平均 IBI 与平稳覆盖：有效心搏的平均间期（ms），以及本次测量中无伪影平稳 SQI 窗口的占比（%）。</string>
     <string name="raw_ppg_guide_sqi_led">• SQI 与绿光：SQI 为绿光与红外光（IR）波形一致性评分（≥ 0.85 为平稳）。940 nm 红外光肉眼不可见但已在后台同步参与去噪，因此肉眼和波形图只看到绿光属正常现象。</string>
     <string name="raw_ppg_stop_and_settle">停止测量并结算</string>
     <string name="raw_ppg_done">完成</string>
+    <!-- Raw PPG Red + IR optical SpO₂ spot check -->
+    <string name="raw_spo2_entry_button">Raw SpO₂ (红光+红外) · 端侧光学血氧</string>
+    <string name="raw_spo2_dialog_title">端侧光学血氧检测</string>
+    <string name="raw_spo2_dialog_subtitle">红光 + 红外双路 PPG · 比值 R 与 SQI</string>
+    <string name="raw_spo2_calibration_desc">校准偏置</string>
+    <string name="raw_spo2_locking_title">正在切换红光+红外并锁定信号…</string>
+    <string name="raw_spo2_signal_good">红光/红外同步良好 · 实时计算光学血氧</string>
+    <string name="raw_spo2_summary_unavailable">无法启动红光+红外采集（戒指正忙或未连接）</string>
+    <string name="raw_spo2_summary_insufficient">有效红光+红外信号不足（需至少 2 个 SQI ≥ 0.85 且红外灌注 PI ≥ 0.16% 的平稳窗口）；请用拇指将戒指轻捏贴紧手指后重试</string>
+    <string name="raw_spo2_summary_saved">测量完成 — 光学血氧已保存（戒指已自动切回绿光+红外）</string>
+    <string name="raw_spo2_summary_done">测量完成（有效平稳窗口 %1$d 个）</string>
+    <string name="raw_spo2_waveform_title">实时滤波脉搏波 (5s · 红光与红外)</string>
+    <string name="raw_spo2_windows_count">%1$d 有效窗</string>
+    <string name="raw_spo2_waiting_waveform">等待红光 + 红外原始波形…</string>
+    <string name="raw_spo2_metric_spo2">光学血氧</string>
+    <string name="raw_spo2_badge_uncalibrated">未校准参考</string>
+    <string name="raw_spo2_badge_calibrated">已校准</string>
+    <string name="raw_spo2_metric_ratio_r">光学比值 R</string>
+    <string name="raw_spo2_metric_ratio_r_hint">红光/红外 AC/DC</string>
+    <string name="raw_spo2_metric_ir_pi">红外灌注</string>
+    <string name="raw_spo2_metric_red_pi">红光灌注</string>
+    <string name="raw_spo2_metric_pi_hint">灌注指数 PI</string>
+    <string name="raw_spo2_metric_offset">校准偏置</string>
+    <string name="raw_spo2_metric_offset_hint">手动微调</string>
+    <string name="raw_spo2_calibration_title">可选参考血氧仪偏置校准</string>
+    <string name="raw_spo2_calibration_hint">没有指夹血氧仪时保持 0.0% 即可。日后若与指夹血氧仪同测对比，可在此微调偏置并本地保存。</string>
+    <string name="raw_spo2_calibration_reset">重置 0.0%</string>
+    <string name="raw_spo2_guide_title">光学血氧与红光/红外说明</string>
+    <string name="raw_spo2_guide_principle">• 光学比值 R 与灌注 PI：实时读取戒指 03 f9 切换后的红光与红外原始 PPG，经对称带通滤波提取 4 秒平稳窗口（SQI ≥ 0.85）的 AC/DC 比值 R。</string>
+    <string name="raw_spo2_guide_uncalibrated">• 未校准经验曲线：默认采用反射式光学标准二次曲线（-45.06 R² + 30.35 R + 94.85），适合趋势参考；未与指夹血氧仪对齐前不作医疗诊断依据。</string>
+    <string name="raw_spo2_guide_restore">• 自动恢复绿光：测量结束或关闭弹窗后会自动发送 03 f9 将戒指切回默认绿光+红外模式，不影响心率/HRV 采集。</string>
+    <string name="raw_spo2_summary_uncalibrated_not_saved">测量完成 — 未校准实验参考（未自动写入主血氧，设置参考偏置后将自动保存；戒指已切回绿光+红外）</string>
+    <string name="raw_spo2_save_anyway">仍要保存本次未校准读数</string>
+    <string name="raw_spo2_low_perfusion_hint">红外灌注偏低（&lt; 0.20%）— 请用拇指将戒指轻轻捏紧在手指上，以提升动脉信号。</string>
+    <string name="raw_spo2_loose_fit_status">贴合偏松（红外灌注 &lt; 0.16%）· 请用拇指将戒指轻捏贴紧手指</string>
+    <string name="raw_spo2_calibration_quick_label">按当前读数一键对齐参考血氧（对照指夹仪或静息基准）：</string>
+    <string name="raw_spo2_calibration_align">对齐 %1$d%%</string>
+    <string name="raw_spo2_duration_hint">更长时长可平滑波动，也更便于稳定校准</string>
+
+    <!-- Readiness, Skin Temp Δ°C Baseline & Symptom Radar -->
+    <string name="readiness_title">准备度</string>
+    <string name="readiness_tier_optimal">状态极佳</string>
+    <string name="readiness_tier_good">状态良好</string>
+    <string name="readiness_tier_fair">状态一般</string>
+    <string name="readiness_tier_attention">需要休息</string>
+    <string name="readiness_calibrating">基线学习中</string>
+    <string name="readiness_temp_delta_label">皮温波动</string>
+    <string name="readiness_temp_baseline_calibrating">基线 %1$d/%2$d天</string>
+    <string name="readiness_temp_trend_title">体表温度 Δ°C（相对个人基线 %1$.1f°C）</string>
+    <string name="readiness_contrib_rhr">静息心率</string>
+    <string name="readiness_contrib_hrv">HRV 恢复</string>
+    <string name="readiness_contrib_temp">体表温度 Δ</string>
+    <string name="readiness_contrib_sleep">睡眠质量</string>
+    <string name="readiness_contrib_activity">前日负荷</string>
+    <string name="radar_no_signs">症状雷达 · 无明显负荷异常</string>
+    <string name="radar_calibrating">症状雷达 · 个人基线学习中</string>
+    <string name="radar_minor_signs">症状雷达 · 轻度生理负荷信号</string>
+    <string name="radar_major_signs">症状雷达 · 显著生理负荷信号</string>
+    <string name="radar_banner_minor_body">检测到部分指标偏离你的个人基线，可能处于恢复期或早期疲劳，建议适当降低运动强度并早点休息。</string>
+    <string name="radar_banner_major_body">多项生理指标显著偏离你的个人基线，身体正承受较高压力或早期不适，建议今天以休息恢复为主。</string>
+    <string name="radar_disclaimer">健康趋势参考，不构成医疗诊断。</string>
+    <string name="radar_sig_temp">皮温 %1$+.1f°C</string>
+    <string name="radar_sig_rhr">静息心率 %1$+.0f bpm</string>
+    <string name="radar_sig_hrv">HRV %1$.0f%%</string>
+    <string name="radar_sig_resp">呼吸 %1$+.1f次/分</string>
+
+    <!-- Raw PPG On-Device Respiratory Rate -->
+    <string name="raw_ppg_metric_resp">呼吸频率</string>
+    <string name="raw_ppg_metric_resp_hint">RSA + 红外调制 (需静止≥15秒)</string>
+    <string name="raw_ppg_unit_brpm">次/分</string>
+    <string name="raw_ppg_guide_resp">• 呼吸频率（次/分）：从心搏间期呼吸性窦性心律不齐（RSA）与红外基线慢波（RIIV，0.12–0.45 Hz）联合提取。需保持平稳呼吸 ≥15 秒，60 秒深度模式更稳定。</string>
+
+    <!-- 100 Hz PPG Vascular / Pulse-Wave Morphology -->
+    <string name="raw_vascular_entry_button">100 Hz 脉搏波血管弹性评估（实验）</string>
+    <string name="raw_vascular_title">100 Hz 脉搏波形态分析</string>
+    <string name="raw_vascular_subtitle">临时将戒指 PPG 切换至 100 Hz 提取收缩峰与重搏反射波，结束或关闭自动恢复 25 Hz。</string>
+    <string name="raw_vascular_start">开始 30 秒 100 Hz 采样</string>
+    <string name="raw_vascular_stop">停止并恢复 25 Hz</string>
+    <string name="raw_vascular_contour_title">多搏动叠加脉搏轮廓（已采 %1$d 次干净心跳）</string>
+    <string name="raw_vascular_contour_waiting">正在收集干净的 100 Hz 心跳波形（需 ≥6 次）…</string>
+    <string name="raw_vascular_metric_si">僵硬指数 SI</string>
+    <string name="raw_vascular_metric_ri">反射指数 RI</string>
+    <string name="raw_vascular_metric_dt">峰间延迟 ΔT</string>
+    <string name="raw_vascular_metric_ba">二阶导 b/a</string>
+    <string name="raw_vascular_age_title">估算血管弹性趋势</string>
+    <string name="raw_vascular_age_value">%1$d 岁（相对实龄 %2$+d）</string>
+    <string name="raw_vascular_tier_elastic">弹性较佳</string>
+    <string name="raw_vascular_tier_normal">处于常规区间</string>
+    <string name="raw_vascular_tier_stiff">偏僵硬趋势</string>
+    <string name="raw_vascular_ref_height_note">当前按参考身高 1.70 m 计算；在个人资料完善身高与年龄可获得更贴合的 SI 与血管年龄趋势。</string>
+    <string name="raw_vascular_disclaimer">基于指端光学脉搏波形态的趋势估算，不可替代袖带血压计或临床 PWV 检测。</string>
+
+    <!-- Overnight Sleep Breathing Stability (ODI-3 / ODI-4) -->
+    <string name="sleep_breathing_title">夜间呼吸稳定性</string>
+    <string name="sleep_breathing_optimal">呼吸平稳</string>
+    <string name="sleep_breathing_mild">轻度波动</string>
+    <string name="sleep_breathing_elevated">波动偏多</string>
+    <string name="sleep_breathing_odi3">血氧降幅 ODI-3</string>
+    <string name="sleep_breathing_min_spo2">最低血氧</string>
+    <string name="sleep_breathing_avg_spo2">平均血氧</string>
+    <string name="sleep_breathing_resp_avg">夜间呼吸</string>
+    <string name="sleep_breathing_footer">基于夜间 %1$d 次血氧采样（检测到 %2$d 次 ≥3%% 氧减事件）。仅作健康趋势参考，不构成睡眠呼吸暂停诊断。</string>
+
+    <!-- Cardio Fitness / VO₂ Max Estimator -->
+    <string name="vo2_card_title">有氧体能（估算 VO₂ Max）</string>
+    <string name="vo2_tier_superior">卓越</string>
+    <string name="vo2_tier_excellent">优秀</string>
+    <string name="vo2_tier_good">良好</string>
+    <string name="vo2_tier_fair">一般</string>
+    <string name="vo2_tier_low">有待提升</string>
+    <string name="vo2_method_workout">基于近期 %1$d 次跑步/健走（配速 + 心率）推算</string>
+    <string name="vo2_method_ring">同步自戒指端估算</string>
+    <string name="vo2_method_rhr">基于静息心率比值估算（记录一次 ≥10 分钟跑步/健走可解锁配速校准）</string>
+
+    <!-- Menstrual Cycle & BBT Ovulation Tracker -->
+    <string name="cycle_title">生理周期与基础体温</string>
+    <string name="cycle_settings_on">已开启</string>
+    <string name="cycle_settings_off">未开启</string>
+    <string name="cycle_enable_toggle">在今日首页显示生理周期卡片</string>
+    <string name="cycle_day_label">周期第 %1$d 天</string>
+    <string name="cycle_phase_menstrual">经期</string>
+    <string name="cycle_phase_follicular">卵泡期</string>
+    <string name="cycle_phase_fertile">易孕窗口</string>
+    <string name="cycle_phase_ovulation">预测排卵日</string>
+    <string name="cycle_phase_luteal">黄体期（高温相）</string>
+    <string name="cycle_bbt_confirmed">体温高温相已确认（+%1$.2f°C）</string>
+    <string name="cycle_bbt_watching">持续监测夜间皮温以识别升温相</string>
+    <string name="cycle_next_period">预计下次经期：%1$s（%2$d 天后）</string>
+    <string name="cycle_next_period_due">预计经期在 %1$s 附近</string>
+    <string name="cycle_fertile_range">预测排卵窗口：%1$s – %2$s</string>
+    <string name="cycle_no_period_logged">记录最近一次经期开始日，即可结合夜间体表温度自动推算排卵窗口与经期。</string>
+    <string name="cycle_log_today">记录今天经期开始</string>
+    <string name="cycle_log_days_ago">%1$d 天前</string>
+    <string name="cycle_length_label">常规周期长度：%1$d 天</string>
+    <string name="cycle_logged_starts">已记录的经期开始日</string>
+    <string name="cycle_disclaimer">基于体表温度曲线的生理周期参考，不可用于避孕或医疗生育决策。</string>
+
+    <!-- Raw PPG & SpO2 Sample Rate Selector (25 Hz / 100 Hz) -->
+    <string name="raw_ppg_rate_label">采样率</string>
+    <string name="raw_ppg_rate_hint_hrv">100 Hz 提升 HRV 精度 · 当前实测 %1$d Hz</string>
+    <string name="raw_ppg_rate_hint_spo2">25 Hz 低底噪推荐 · 当前实测 %1$d Hz</string>
+    <string name="raw_ppg_rate_option">%1$d Hz</string>
+    <string name="raw_ppg_status_ready">就绪</string>
+    <string name="raw_ppg_ready_title">准备就绪</string>
+    <string name="raw_ppg_ready_subtitle">先选好时长与采样率，保持戒指贴合指腹且手部静止，再点击开始测量。</string>
+    <string name="raw_spo2_ready_subtitle">请先将戒指完整戴紧在手指上并点击「开始测量」点亮红灯；看到红光位置后，用拇指将戒指轻轻捏紧在手指上，保证另一只手指覆盖发红光部分（红外灌注 ≥ 0.20% 为佳），调整好后可点「重置计时」开始干净采集。</string>
+    <string name="raw_spo2_restart_timer">重置计时</string>
+    <string name="raw_ppg_start_measurement">开始测量</string>
+    <string name="raw_ppg_measure_again">重新测量</string>
 </resources>

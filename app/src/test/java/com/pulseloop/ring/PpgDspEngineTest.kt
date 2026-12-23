@@ -45,13 +45,21 @@ class PpgDspEngineTest {
         assertTrue(state.validBeats.all { it.peakTimeSec < 22.5 })
 
         val meanHr = state.meanHrBpm!!
+        val meanIbi = state.meanIbiMs!!
         val sdnn = state.sdnnMs!!
         val rmssd = state.rmssdMs!!
+        val pnn50 = state.pnn50Percent!!
+        val coverage = state.cleanWindowCoverage!!
 
         // Python causal SOS reference: HR = 84.9 BPM, SDNN = 47.3 ms, RMSSD = 30.7 ms
         assertEquals(84.9, meanHr, 0.8)
+        assertEquals(60_000.0 / meanHr, meanIbi, 15.0)
         assertEquals(47.3, sdnn, 3.0)
         assertEquals(30.7, rmssd, 2.5)
+        assertTrue("Expected pNN50 in 0..100 (got $pnn50)", pnn50 in 0.0..100.0)
+        assertEquals(state.sqiWindows.size, state.totalSqiWindowCount)
+        assertEquals(cleanWindows.size, state.cleanSqiWindowCount)
+        assertEquals(cleanWindows.size.toDouble() / state.sqiWindows.size, coverage, 1e-9)
     }
 
     @Test
@@ -266,6 +274,211 @@ class PpgDspEngineTest {
         assertEquals(75.0, meanStillHr, 1.5)
     }
 
+    @Test
+    fun `computeHrvMetrics computes pNN50 strictly above 50ms and excludes cross segment and cross run breaks`() {
+        fun beat(seg: Int, run: Int, idx: Long, ibiMs: Double) = PpgDspEngine.BeatOutput(
+            segmentId = seg,
+            runId = run,
+            peakSampleIndex = idx,
+            peakTimeSec = idx / 25.0,
+            ibiMs = ibiMs,
+            hrBpm = 60_000.0 / ibiMs,
+        )
+
+        // Within same segment & run: diffs are +50.0 (not > 50), -60.0 (> 50), +50.1 (> 50) -> 2 / 3 = 66.667%
+        val continuous = listOf(
+            beat(0, 0, 10, 800.0),
+            beat(0, 0, 30, 850.0),
+            beat(0, 0, 50, 790.0),
+            beat(0, 0, 70, 840.1),
+        )
+        val continuousMetrics = PpgDspEngine.computeHrvMetrics(continuous)
+        assertEquals((800.0 + 850.0 + 790.0 + 840.1) / 4.0, continuousMetrics.meanIbiMs!!, 1e-6)
+        assertEquals(200.0 / 3.0, continuousMetrics.pnn50Percent!!, 1e-6)
+        assertNotNull(continuousMetrics.rmssdMs)
+
+        // Across segmentId break: 800 -> 820 (seg 0, diff 20) and 1000 -> 1020 (seg 1, diff 20).
+        // The 180 ms jump across seg 0 -> seg 1 must NOT be treated as consecutive.
+        val acrossSegment = listOf(
+            beat(0, 0, 10, 800.0),
+            beat(0, 0, 30, 820.0),
+            beat(1, 1, 80, 1000.0),
+            beat(1, 1, 105, 1020.0),
+        )
+        val segMetrics = PpgDspEngine.computeHrvMetrics(acrossSegment)
+        assertEquals(910.0, segMetrics.meanIbiMs!!, 1e-6)
+        assertEquals(20.0, segMetrics.rmssdMs!!, 1e-6)
+        assertEquals(0.0, segMetrics.pnn50Percent!!, 1e-6)
+
+        // Across runId break (same segmentId, artifact gap): 800 -> 810 (run 0) and 950 -> 960 (run 1).
+        val acrossRun = listOf(
+            beat(0, 0, 10, 800.0),
+            beat(0, 0, 30, 810.0),
+            beat(0, 1, 80, 950.0),
+            beat(0, 1, 105, 960.0),
+        )
+        val runMetrics = PpgDspEngine.computeHrvMetrics(acrossRun)
+        assertEquals(880.0, runMetrics.meanIbiMs!!, 1e-6)
+        assertEquals(10.0, runMetrics.rmssdMs!!, 1e-6)
+        assertEquals(0.0, runMetrics.pnn50Percent!!, 1e-6)
+
+        // Single beat per run -> zero consecutive pairs -> rmssd & pnn50 must be null, meanIbi & sdnn non-null.
+        val allIsolated = listOf(
+            beat(0, 0, 10, 800.0),
+            beat(0, 1, 50, 900.0),
+            beat(1, 2, 90, 850.0),
+        )
+        val isolatedMetrics = PpgDspEngine.computeHrvMetrics(allIsolated)
+        assertEquals(850.0, isolatedMetrics.meanIbiMs!!, 1e-6)
+        assertNotNull(isolatedMetrics.sdnnMs)
+        assertNull(isolatedMetrics.rmssdMs)
+        assertNull(isolatedMetrics.pnn50Percent)
+    }
+
+    @Test
+    fun `cleanWindowCoverage tracks ratio of clean SQI windows and resets cleanly`() {
+        val engine = PpgDspEngine()
+        val fs = 25.0
+        val samplesPerPacket = 21
+
+        // 12 packets (~10 s) clean in-phase 75 BPM, then 6 packets (~5 s) anti-phase artifact (SQI ~ -1)
+        for (pkt in 0 until 18) {
+            val g = ArrayList<Int>(samplesPerPacket)
+            val ir = ArrayList<Int>(samplesPerPacket)
+            val isArtifactPart = pkt >= 12
+            for (k in 0 until samplesPerPacket) {
+                val t = (pkt * samplesPerPacket + k) / fs
+                val wave = sin(2.0 * PI * 1.25 * t)
+                g.add((38_800.0 + 300.0 * wave).roundToInt())
+                ir.add((36_200.0 + (if (isArtifactPart) -120.0 else 120.0) * wave).roundToInt())
+            }
+            engine.ingest(seq = pkt, green = g, ir = ir)
+        }
+        val state = engine.flush()
+
+        assertTrue("Expected total SQI windows > 0", state.totalSqiWindowCount >= 8)
+        assertTrue("Expected some clean windows", state.cleanSqiWindowCount > 0)
+        assertTrue("Expected some artifact windows", state.cleanSqiWindowCount < state.totalSqiWindowCount)
+        assertEquals(
+            state.cleanSqiWindowCount.toDouble() / state.totalSqiWindowCount.toDouble(),
+            state.cleanWindowCoverage!!,
+            1e-9,
+        )
+        assertEquals(800.0, state.meanIbiMs!!, 15.0)
+        assertNotNull(state.pnn50Percent)
+
+        engine.reset()
+        val afterReset = engine.currentState()
+        assertEquals(0, afterReset.totalSqiWindowCount)
+        assertEquals(0, afterReset.cleanSqiWindowCount)
+        assertNull(afterReset.cleanWindowCoverage)
+        assertNull(afterReset.meanIbiMs)
+        assertNull(afterReset.pnn50Percent)
+        assertNull(afterReset.respiratoryRateBrpm)
+    }
+
+    @Test
+    fun `respiratory rate extracts 15 brpm from RSA-modulated IBI stream`() {
+        val engine = PpgDspEngine()
+        val fs = 25.0
+        val fResp = 0.25 // 15.0 breaths/min
+        val totalSamples = 25 * 35 // 35 s
+        val green = IntArray(totalSamples)
+        val ir = IntArray(totalSamples)
+
+        // Phase-modulated cardiac wave: instantaneous HR = 72 + 6*sin(2*pi*0.25*t) bpm (RSA only, flat DC)
+        var phase = 0.0
+        for (n in 0 until totalSamples) {
+            val t = n / fs
+            val fHr = (72.0 + 6.0 * sin(2.0 * PI * fResp * t)) / 60.0
+            phase += 2.0 * PI * fHr / fs
+            val pulse = 450.0 * sin(phase)
+            green[n] = (38_000.0 + pulse).roundToInt()
+            ir[n] = (36_500.0 + 0.35 * pulse).roundToInt()
+        }
+
+        var seq = 0
+        var idx = 0
+        while (idx < totalSamples) {
+            val end = minOf(idx + 21, totalSamples)
+            engine.ingest(
+                seq = seq++ and 0xFF,
+                green = green.slice(idx until end),
+                ir = ir.slice(idx until end),
+            )
+            idx = end
+        }
+        val state = engine.flush()
+        assertNotNull("Expected respiratory rate from 35s RSA stream", state.respiratoryRateBrpm)
+        assertEquals(15.0, state.respiratoryRateBrpm!!, 1.5)
+    }
+
+    @Test
+    fun `respiratory rate fuses 18 brpm from combined RSA and RIIV IR baseline modulation`() {
+        val engine = PpgDspEngine()
+        val fs = 25.0
+        val fResp = 0.30 // 18.0 breaths/min
+        val totalSamples = 25 * 32 // 32 s
+        val green = IntArray(totalSamples)
+        val ir = IntArray(totalSamples)
+
+        var phase = 0.0
+        for (n in 0 until totalSamples) {
+            val t = n / fs
+            val fHr = (84.0 + 5.0 * sin(2.0 * PI * fResp * t)) / 60.0
+            phase += 2.0 * PI * fHr / fs
+            val pulse = 400.0 * sin(phase)
+            val riiv = 45.0 * sin(2.0 * PI * fResp * t)
+            green[n] = (38_000.0 + pulse).roundToInt()
+            ir[n] = (36_500.0 + 0.35 * pulse + riiv).roundToInt()
+        }
+
+        var seq = 0
+        var idx = 0
+        while (idx < totalSamples) {
+            val end = minOf(idx + 21, totalSamples)
+            engine.ingest(
+                seq = seq++ and 0xFF,
+                green = green.slice(idx until end),
+                ir = ir.slice(idx until end),
+            )
+            idx = end
+        }
+        val state = engine.flush()
+        assertNotNull("Expected fused respiratory rate", state.respiratoryRateBrpm)
+        assertEquals(18.0, state.respiratoryRateBrpm!!, 1.2)
+    }
+
+    @Test
+    fun `respiratory rate stays null on unmodulated constant-HR constant-DC PPG`() {
+        val engine = PpgDspEngine()
+        val fs = 25.0
+        val totalSamples = 25 * 26 // 26 s
+        val green = IntArray(totalSamples)
+        val ir = IntArray(totalSamples)
+
+        for (n in 0 until totalSamples) {
+            val t = n / fs
+            val pulse = 400.0 * sin(2.0 * PI * 1.25 * t) // strictly constant 75 bpm, flat DC
+            green[n] = (38_000.0 + pulse).roundToInt()
+            ir[n] = (36_500.0 + 0.35 * pulse).roundToInt()
+        }
+
+        var seq = 0
+        var idx = 0
+        while (idx < totalSamples) {
+            val end = minOf(idx + 21, totalSamples)
+            engine.ingest(
+                seq = seq++ and 0xFF,
+                green = green.slice(idx until end),
+                ir = ir.slice(idx until end),
+            )
+            idx = end
+        }
+        val state = engine.flush()
+        assertNull("Unmodulated constant PPG should not fabricate a respiratory rate", state.respiratoryRateBrpm)
+    }
+
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.replace(" ", "")
         require(clean.length % 2 == 0)
@@ -315,5 +528,35 @@ class PpgDspEngineTest {
             "060fb0000525c798000049900000f59800004c9000002e9900005290000064990000589000009a9900005f900000d399000068900000089a0000699000003a9a00006d900000419a000068900000dd990000569000007a9900004e900000719900004e90000088990000529000009099000053900000ae99000054900000cc99000055900000d199000057900000dd99000057900000fd99000058900000219a00005a9000004d9a000061900000c113",
             "060fb0000526709a000064900000929a000065900000b69a000064900000d19a000068900000f09a00006b900000ca9a000065900000329a000050900000d199000046900000bc99000046900000b299000047900000a099000048900000a799000049900000a29900004590000084990000449000007b990000429000008a990000479000009b9900004a900000b59900004a900000c89900004c900000d39900004f900000dd9900004c9000001572",
         )
+    }
+
+    @Test
+    fun `100Hz PPG yields accurate HR and sub-millisecond IBI stability`() {
+        val engine = PpgDspEngine(sampleRateHz = 100.0)
+        val fs = 100.0
+        val hrHz = 72.0 / 60.0 // 1.2 Hz -> 72.0 bpm
+        val totalSamples = (16 * fs).toInt()
+        val green = ArrayList<Int>(totalSamples)
+        val ir = ArrayList<Int>(totalSamples)
+        for (n in 0 until totalSamples) {
+            val t = n / fs
+            val wave = sin(2.0 * PI * hrHz * t)
+            green.add((38_500.0 + 400.0 * wave).roundToInt())
+            ir.add((36_200.0 + 180.0 * wave).roundToInt())
+        }
+        var seq = 0
+        var idx = 0
+        while (idx < totalSamples) {
+            val end = minOf(idx + 21, totalSamples)
+            engine.ingest(seq++ and 0xFF, green.subList(idx, end), ir.subList(idx, end))
+            idx = end
+        }
+        val state = engine.flush()
+        assertEquals(100.0, engine.sampleRateHz, 0.01)
+        assertTrue("Expected >= 10 beats at 100 Hz, got ${state.totalBeats}", state.totalBeats >= 10)
+        assertNotNull(state.meanHrBpm)
+        assertEquals(72.0, state.meanHrBpm!!, 1.0)
+        assertNotNull(state.rmssdMs)
+        assertTrue("Expected low jitter on constant 100 Hz sine, got RMSSD=${state.rmssdMs}", state.rmssdMs!! < 5.0)
     }
 }

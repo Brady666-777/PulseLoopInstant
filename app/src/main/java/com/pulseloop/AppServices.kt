@@ -36,10 +36,14 @@ class AppServices private constructor(context: Context) {
     val bleClient = RingBLEClient(context)
     val apiKeyStore = ApiKeyStore(context)
     val stepSourcePrefs = com.pulseloop.settings.StepSourcePrefs(context)
+    val rawSpo2CalibrationPrefs = com.pulseloop.settings.RawSpo2CalibrationPrefs(context)
     val rawPpgController = RawPpgStreamController(
         bleState = bleClient.state,
         sendCommand = { bleClient.enqueueWrite(it) },
-    )
+        logger = { android.util.Log.i("RawPpgStream", it) },
+    ).apply {
+        setSpo2CalibrationOffset(rawSpo2CalibrationPrefs.offsetPercent)
+    }
     val coordinator = RingSyncCoordinator(bleClient, db, apiKeyStore, rawPpgController)
     val gpsRecorder = GpsRouteRecorder(context, db)
     val liveWorkout = LiveWorkoutManager(coordinator, db, gpsRecorder, context, rawPpgController)

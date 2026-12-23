@@ -72,6 +72,9 @@ fun SettingsScreen(
     var stepSource by remember { mutableStateOf(stepSourcePrefs.stepSource) }
     var currentLanguage by remember { mutableStateOf(AppLanguageManager.currentLanguage(context)) }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    val cycleStore = remember { com.pulseloop.settings.CyclePrefsStore.get(context) }
+    val cyclePrefs by cycleStore.state.collectAsState()
+    var showCycleDialog by remember { mutableStateOf(false) }
 
     // In-flight "switch to Phone" attempt. Cancelled before each new attempt so a
     // rapid Ring → Phone → Ring toggle cannot have an older attempt's async HC
@@ -211,6 +214,14 @@ fun SettingsScreen(
                 },
                 SettingsRowItem(Icons.Filled.RestaurantMenu, PulseColors.calories, stringResource(R.string.settings_nutrition)) {
                     navigate("settings/nutrition")
+                },
+                SettingsRowItem(
+                    icon = Icons.Filled.Favorite,
+                    tint = PulseColors.bloodPressure,
+                    title = stringResource(R.string.cycle_title),
+                    trailingValue = stringResource(if (cyclePrefs.enabled) R.string.cycle_settings_on else R.string.cycle_settings_off),
+                ) {
+                    showCycleDialog = true
                 },
             ),
         )
@@ -379,6 +390,13 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
+        )
+    }
+
+    if (showCycleDialog) {
+        com.pulseloop.ui.components.CycleTrackerDialog(
+            store = cycleStore,
+            onDismiss = { showCycleDialog = false },
         )
     }
 }

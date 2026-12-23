@@ -102,6 +102,26 @@ fun TodayScreen(
     remember { com.pulseloop.service.RingClockStallStore.load(context) }
     val clockStallAt by com.pulseloop.service.RingClockStallStore.suspectedAt.collectAsState()
     var restartStep by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(RingRestartStep.NONE) }
+    val cycleStore = remember { com.pulseloop.settings.CyclePrefsStore.get(context) }
+    val cyclePrefs by cycleStore.state.collectAsState()
+    var showCycleDialog by remember { mutableStateOf(false) }
+    val cycleStatus = remember(cyclePrefs, state.skinTempBaseline) {
+        if (!cyclePrefs.enabled) null
+        else {
+            val zone = java.time.ZoneId.systemDefault()
+            val temps = state.skinTempBaseline?.trendPoints.orEmpty().map { pt ->
+                val day = java.time.Instant.ofEpochMilli(pt.dayStartMs).atZone(zone).toLocalDate().toEpochDay()
+                com.pulseloop.service.CycleTrackerEngine.DailyTemp(day, pt.tempC)
+            }
+            com.pulseloop.service.CycleTrackerEngine.analyze(
+                periodStartEpochDays = cyclePrefs.periodStartEpochDays,
+                dailyTemps = temps,
+                todayEpochDay = java.time.LocalDate.now().toEpochDay(),
+                defaultCycleLengthDays = cyclePrefs.defaultCycleLengthDays,
+                periodLengthDays = cyclePrefs.periodLengthDays,
+            )
+        }
+    }
 
     // Per-metric visibility + user order (iOS #64), read reactively so a hide/show/reorder
     // recomposes immediately (this is also the iOS #70 reactivity).
@@ -188,6 +208,25 @@ fun TodayScreen(
                 }
             }
 
+            if (state.readiness != null || state.skinTempBaseline != null || state.symptomRadar?.hasBaseline == true) {
+                item {
+                    ReadinessRadarCard(
+                        readiness = state.readiness,
+                        tempBaseline = state.skinTempBaseline,
+                        symptomRadar = state.symptomRadar,
+                    )
+                }
+            }
+
+            if (cyclePrefs.enabled) {
+                item {
+                    CycleTrackerCard(
+                        status = cycleStatus,
+                        onTapManage = { showCycleDialog = true },
+                    )
+                }
+            }
+
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (editState.editing) ReorderDoneBar { editState.exit() }
@@ -228,6 +267,12 @@ fun TodayScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
         RingRestartDialog(restartStep, { restartStep = it }, coordinator)
+        if (showCycleDialog) {
+            CycleTrackerDialog(
+                store = cycleStore,
+                onDismiss = { showCycleDialog = false },
+            )
+        }
     }
 }
 

@@ -257,6 +257,32 @@ class YCBTDecoderTest {
         assertEquals(36940, ppg.ir.last())
     }
 
+    @Test
+    fun `03 14 AppECGPPGStatus decodes not-worn and sensor-fault states`() {
+        // Real captured Smart Ring 9676 (FW 1.18) frame when 03 0b started off-finger:
+        // EcgStatus=0x00, PPGStatus=0x01 (not worn).
+        val notWornFrame = YCBTFrame.validating(
+            hexToBytes("0314140000012100000000002c00000014006262")
+        )!!
+        val status = decoder.decode(notWornFrame).single() as RingDecodedEvent.PpgWearStatus
+        assertEquals(0x00, status.ecgStatus)
+        assertEquals(0x01, status.ppgStatus)
+        assertFalse(status.isWorn)
+        assertFalse(status.isSensorFault)
+        assertEquals("ppg_wear_status", status.kind)
+
+        // Synthetic worn (0x00) and sensor-fault (0x02) frames
+        val wornFrame = YCBTFrame(type = YCBTGroup.APP_CONTROL, cmd = YCBTCommand.ECG_PPG_STATUS, payload = byteArrayOf(0x00, 0x00))
+        val worn = decoder.decode(wornFrame).single() as RingDecodedEvent.PpgWearStatus
+        assertTrue(worn.isWorn)
+        assertFalse(worn.isSensorFault)
+
+        val faultFrame = YCBTFrame(type = YCBTGroup.APP_CONTROL, cmd = YCBTCommand.ECG_PPG_STATUS, payload = byteArrayOf(0x00, 0x02))
+        val fault = decoder.decode(faultFrame).single() as RingDecodedEvent.PpgWearStatus
+        assertFalse(fault.isWorn)
+        assertTrue(fault.isSensorFault)
+    }
+
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.replace(" ", "")
         require(clean.length % 2 == 0)

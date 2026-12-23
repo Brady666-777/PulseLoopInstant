@@ -139,11 +139,20 @@ object YCBTCommand {
     const val FIND_DEVICE: Int = 0x00
     const val LIVE_MEASUREMENT: Int = 0x2f
     const val LIVE_STATUS_PUSH: Int = 0x09
+    /** `appQuerySampleRate(type)` → `03 0a <type>` (`Constants.DATATYPE.AppQuerySampleRate` = 0x030a). */
+    const val QUERY_SAMPLE_RATE: Int = 0x0a
     /** `appControlWave(enable, waveType)` → `03 0b <enable> <waveType>` (`Constants.DATATYPE.AppControlWave` = 0x030b). */
     const val WAVE_CONTROL: Int = 0x0b
+    /** `03 14` (`Constants.DATATYPE.AppECGPPGStatus` = 788 = 0x0314; `DataUnpack.unpackAppEcgPpgStatus`):
+     *  ring-pushed optical/ECG wear status (`payload[0] = EcgStatus`, `payload[1] = PPGStatus`). */
+    const val ECG_PPG_STATUS: Int = 0x14
     /** `appShutDown(1)` → `03 16 01` (vendor `Constants.DATATYPE.AppShutDown` = 790 = 0x0316;
      *  `MeMoreSettingsActivity.shutDown`, offered on every ring with no support-bit gate). */
     const val SHUT_DOWN: Int = 0x16
+    /** `appConfigureSampleRate(type, rate*100)` → `03 f8` (`Constants.DATATYPE.AppConfigureSampleRate` = 0x03f8). */
+    const val CONFIGURE_SAMPLE_RATE: Int = 0xf8
+    /** `appConfigureRealTimeAcquisitionOfPpg(...)` → `03 f9` (`Constants.DATATYPE.AppConfigureRealTimeAcquisitionOfPpg` = 0x03f9). */
+    const val CONFIGURE_PPG_ACQUISITION: Int = 0xf9
 
     // Group 0x06 (Real — async stream)
     const val LIVE_STATUS: Int = 0x00
@@ -194,7 +203,7 @@ object YCBTMeasurementMode {
     fun isAccepted(status: Int): Boolean = status == 0x00
 }
 
-/** `03 0b` (`appControlWave`) logical command builders for raw sensor waveform streams. */
+/** `03 0b` (`appControlWave`) and `03 f9` (`appConfigureRealTimeAcquisitionOfPpg`) logical command builders. */
 object YCBTWaveControl {
     const val ENABLE_OFF: Int = 0x00
     const val ENABLE_UPLOAD: Int = 0x02
@@ -204,12 +213,101 @@ object YCBTWaveControl {
     const val TYPE_IMU: Int = 0x02
     const val TYPE_AMBIENT: Int = 0x03
     const val TYPE_MUL_PPG: Int = 0x04
+    const val TYPE_MUL_PPG_SPO2: Int = 0x07
+
+    const val LED_GREEN: Int = 0x01
+    const val LED_RED: Int = 0x02
+    const val LED_IR: Int = 0x04
+    const val PD_0: Int = 0x01
+    const val LED_CH_0: Int = 0x01
+
+    const val SAMPLE_TYPE_PPG: Int = 0x00
+    const val SAMPLE_TYPE_ECG: Int = 0x01
+    const val SAMPLE_TYPE_ACC: Int = 0x02
+
+    /** Hardware sample rates in centi-Hz (`Hz * 100`) as required by `03 f8` (`appConfigureSampleRate`). */
+    const val SAMPLE_RATE_25_HZ: Int = 2500
+    const val SAMPLE_RATE_50_HZ: Int = 5000
+    const val SAMPLE_RATE_100_HZ: Int = 10000
 
     fun controlWave(enable: Int, waveType: Int): ByteArray = byteArrayOf(
         YCBTGroup.APP_CONTROL.toByte(),
         YCBTCommand.WAVE_CONTROL.toByte(),
         enable.toByte(),
         waveType.toByte(),
+    )
+
+    /** `03 0a <type>` (`appQuerySampleRate`): reply carries sampleRate * 100. */
+    fun querySampleRate(type: Int = SAMPLE_TYPE_PPG): ByteArray = byteArrayOf(
+        YCBTGroup.APP_CONTROL.toByte(),
+        YCBTCommand.QUERY_SAMPLE_RATE.toByte(),
+        (type and 0xFF).toByte(),
+    )
+
+    /**
+     * `03 f8 <type> <rate*100 LE32>` (`appConfigureSampleRate` in Yucheng SDK 4.0.11):
+     * configures the hardware sample rate in centi-Hz (e.g. 50 Hz → 5000).
+     */
+    fun configureSampleRate(type: Int = SAMPLE_TYPE_PPG, sampleRateTimes100: Int): ByteArray = byteArrayOf(
+        YCBTGroup.APP_CONTROL.toByte(),
+        YCBTCommand.CONFIGURE_SAMPLE_RATE.toByte(),
+        (type and 0xFF).toByte(),
+        (sampleRateTimes100 and 0xFF).toByte(),
+        ((sampleRateTimes100 ushr 8) and 0xFF).toByte(),
+        ((sampleRateTimes100 ushr 16) and 0xFF).toByte(),
+        ((sampleRateTimes100 ushr 24) and 0xFF).toByte(),
+    )
+
+    /**
+     * `03 f9` (`appConfigureRealTimeAcquisitionOfPpg` in Yucheng SDK 4.0.11):
+     * 16-byte payload configuring active LED combination, proximity LED, and per-channel PD/LED masks.
+     * Note: `proximityLed` must be non-zero (e.g. [LED_IR]) on Smart Ring 9676 FW 1.18 or `06 0f` stays silent.
+     */
+    fun configurePpgAcquisition(
+        ledCombination: Int,
+        proximityLed: Int = LED_IR,
+        redPd: Int = 0,
+        irPd: Int = 0,
+        greenPd: Int = 0,
+        redLed: Int = 0,
+        irLed: Int = 0,
+        greenLed: Int = 0,
+    ): ByteArray = byteArrayOf(
+        YCBTGroup.APP_CONTROL.toByte(),
+        YCBTCommand.CONFIGURE_PPG_ACQUISITION.toByte(),
+        (ledCombination and 0xFF).toByte(),
+        (proximityLed and 0xFF).toByte(),
+        (redPd and 0xFF).toByte(),
+        (irPd and 0xFF).toByte(),
+        (greenPd and 0xFF).toByte(),
+        (redLed and 0xFF).toByte(),
+        (irLed and 0xFF).toByte(),
+        (greenLed and 0xFF).toByte(),
+        0, 0, 0, 0, 0, 0, 0, 0,
+    )
+
+    /** Switches `06 0f` MulPPG stream to Red + IR (`sampleType = 0x06`) for optical SpO₂ computation. */
+    fun configurePpgRedIr(): ByteArray = configurePpgAcquisition(
+        ledCombination = LED_RED or LED_IR,
+        proximityLed = LED_IR,
+        redPd = PD_0,
+        irPd = PD_0,
+        greenPd = 0,
+        redLed = LED_CH_0,
+        irLed = LED_CH_0,
+        greenLed = 0,
+    )
+
+    /** Restores `06 0f` MulPPG stream to default Green + IR (`sampleType = 0x05`) for HR/HRV. */
+    fun configurePpgGreenIr(): ByteArray = configurePpgAcquisition(
+        ledCombination = LED_GREEN or LED_IR,
+        proximityLed = LED_IR,
+        redPd = 0,
+        irPd = PD_0,
+        greenPd = PD_0,
+        redLed = 0,
+        irLed = LED_CH_0,
+        greenLed = LED_CH_0,
     )
 
     fun startMulPpg(): ByteArray = controlWave(ENABLE_UPLOAD, TYPE_MUL_PPG)

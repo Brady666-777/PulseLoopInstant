@@ -30,18 +30,20 @@ class YCBTSyncEngine(
     override val spotHeartRateSeconds: Int = 45
 
     /**
-     * Five instrumented SpO₂ captures on the #59 ring all ended with `04 0e` at **t+63.1 s**, to
-     * the tenth of a second, regardless of when samples arrived or stopped (the RC-1 capture ended
-     * at t+50 s, so it is per-session, not a constant). At the 60 s default the leg timed out three
-     * seconds before the ring's own verdict and settled on the fallback; this leaves room for it.
+     * Early cutoff strictly below Yucheng/JieLi firmware's 35 s / 45 s SpO₂ timeout fallback
+     * (which fabricates synthetic 96–99% readings via `rand()` when optical lock fails).
+     * Valid optical readings arrive well before 28 s (typically starting ~13 s); stopping at 28 s
+     * halts the ring before the 35 s fallback fires and avoids persisting fabricated timeout values.
      */
-    override val spotSpo2Seconds: Int = 75
+    override val spotSpo2Seconds: Int = SPO2_EARLY_CUTOFF_SECONDS
 
     /** These rings end a spot measurement with `04 0e` (issue #59), confirmed on hardware for both
      *  heart rate (`{00 01}`) and SpO2 (`{02 01}`). */
     override val signalsMeasurementCompletion: Boolean = true
 
     companion object {
+        /** Stops YCBT SpO₂ before firmware's 35 s / 45 s synthetic fallback triggers. */
+        const val SPO2_EARLY_CUTOFF_SECONDS = 28
         private val HISTORY_TYPES: List<YCBTHistoryType> = listOf(
             YCBTHistoryType.SPORT, YCBTHistoryType.SLEEP, YCBTHistoryType.HEART,
             YCBTHistoryType.BLOOD, YCBTHistoryType.ALL,

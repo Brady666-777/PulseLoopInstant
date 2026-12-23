@@ -202,6 +202,8 @@ class YCBTEncoder {
     fun bloodPressureStop(): ByteArray = liveMeasurement(enable = false, mode = YCBTMeasurementMode.BLOOD_PRESSURE)
 
     fun controlWave(enable: Int, waveType: Int): ByteArray = YCBTWaveControl.controlWave(enable, waveType)
+    fun configurePpgRedIr(): ByteArray = YCBTWaveControl.configurePpgRedIr()
+    fun configurePpgGreenIr(): ByteArray = YCBTWaveControl.configurePpgGreenIr()
     fun mulPpgStart(): ByteArray = YCBTWaveControl.startMulPpg()
     fun mulPpgStop(): ByteArray = YCBTWaveControl.stopMulPpg()
     fun imuStart(): ByteArray = YCBTWaveControl.startImu()

@@ -39,6 +39,7 @@
     <string name="vitals_caption_spo2_live">Не двигайтесь — текущий SpO₂: %1$d%%…</string>
     <string name="vitals_fail_disconnected">Кольцо отключилось во время измерения.</string>
     <string name="vitals_fail_not_worn">Кольцо не чувствует палец. Наденьте его плотнее и попробуйте снова.</string>
+    <string name="vitals_fail_weak_signal">Сигнал слишком слабый — измерение остановлено до тайм-аута. Поправьте посадку кольца, держите руку неподвижно и повторите попытку.</string>
     <string name="vitals_fail_generic">Не удалось получить стабильное значение. Наденьте кольцо плотнее, держите руку неподвижно и попробуйте снова.</string>
     <string name="vitals_done_hr">Пульс измерен: %1$d уд/мин · Сохранено</string>
     <string name="vitals_done_spo2">SpO₂ измерен: %1$d%% · Сохранено</string>
@@ -1368,9 +1369,13 @@
     <string name="language_zh_cn">简体中文</string>
     <string name="language_russian">Русский</string>
     <!-- Raw PPG spot measurement -->
-    <string name="raw_ppg_entry_button">Raw PPG (30 с) · Точный замер пульса</string>
+    <string name="raw_ppg_entry_button">Raw PPG (30 / 60 с) · Точный замер пульса</string>
     <string name="raw_ppg_dialog_title">Точный замер Raw PPG</string>
     <string name="raw_ppg_dialog_subtitle">25 Гц PPG · Интерполяция и SQI</string>
+    <string name="raw_ppg_duration_label">Длительность</string>
+    <string name="raw_ppg_duration_hint">Выбор до захвата · 60 с даёт больше ударов</string>
+    <string name="raw_ppg_duration_locked">Фикс. · %1$d с</string>
+    <string name="raw_ppg_duration_option">%1$d с</string>
     <string name="raw_ppg_seconds_remaining">%1$d с</string>
     <string name="raw_ppg_status_finished">Завершено</string>
     <string name="raw_ppg_close_desc">Закрыть</string>
@@ -1381,6 +1386,8 @@
     <string name="raw_ppg_signal_good">Хорошее качество сигнала · Отслеживание пульса</string>
     <string name="raw_ppg_summary_no_ring">Подключённое кольцо YCBT не обнаружено</string>
     <string name="raw_ppg_summary_disconnected">Соединение Bluetooth прервано до захвата устойчивого пульса</string>
+    <string name="raw_ppg_summary_not_worn">Кольцо сообщило, что не надето — светодиод не включился. Наденьте плотнее, прижав датчик к коже, и повторите.</string>
+    <string name="raw_ppg_summary_sensor_fault">Кольцо сообщило о сбое оптического датчика. Протрите окно датчика или перезагрузите кольцо и повторите.</string>
     <string name="raw_ppg_summary_insufficient">Недостаточно устойчивого пульса (нужно ≥ 6 с и SQI ≥ 0.85); не сохранено</string>
     <string name="raw_ppg_summary_saved">Измерение завершено — ЧСС и ВСР устойчивого участка сохранены</string>
     <string name="raw_ppg_summary_saved_hr_only">Измерение завершено — ЧСС сохранена (мало устойчивых ударов для ВСР)</string>
@@ -1391,15 +1398,173 @@
     <string name="raw_ppg_metric_hr">Интерп. ЧСС</string>
     <string name="raw_ppg_metric_rmssd">RMSSD</string>
     <string name="raw_ppg_metric_sdnn">SDNN</string>
+    <string name="raw_ppg_metric_pnn50">pNN50</string>
+    <string name="raw_ppg_metric_mean_ibi">Ср. IBI</string>
+    <string name="raw_ppg_metric_clean_coverage">Чистый SQI</string>
     <string name="raw_ppg_metric_hr_hint">Средняя ЧСС</string>
     <string name="raw_ppg_metric_rmssd_hint">Восстановление</string>
     <string name="raw_ppg_metric_sdnn_hint">Общий разброс</string>
+    <string name="raw_ppg_metric_pnn50_hint">Разница &gt; 50 мс</string>
+    <string name="raw_ppg_metric_mean_ibi_hint">Ср. интервал</string>
+    <string name="raw_ppg_metric_clean_coverage_hint">Чистые окна</string>
+    <string name="raw_ppg_unit_percent">%</string>
     <string name="raw_ppg_info_desc">Справка</string>
     <string name="raw_ppg_guide_title">Пояснение показателей и датчика</string>
     <string name="raw_ppg_guide_hr">• Интерп. ЧСС: средний пульс (уд/мин), вычисленный с параболической интерполяцией пиков 25 Гц зелёного PPG.</string>
-    <string name="raw_ppg_guide_rmssd">• RMSSD: корень из среднего квадрата разностей соседних интервалов (мс). Отражает тонус блуждающего нерва и восстановление.</string>
-    <string name="raw_ppg_guide_sdnn">• SDNN: стандартное отклонение всех валидных интервалов (мс), общая вариабельность ритма. Сохраняется в основной журнал ВСР для совместимости с историей кольца.</string>
+    <string name="raw_ppg_guide_rmssd">• RMSSD: корень из среднего квадрата разностей соседних интервалов (мс). Отражает тонус блуждающего нерва и сохраняется как основной показатель ВСР.</string>
+    <string name="raw_ppg_guide_sdnn">• SDNN: стандартное отклонение всех валидных интервалов (мс), общая вариабельность ритма. Используется как резервный показатель ВСР, если RMSSD недоступен.</string>
+    <string name="raw_ppg_guide_pnn50">• pNN50: доля соседних нормальных интервалов, отличающихся более чем на 50 мс (пары через разрывы и артефакты не учитываются).</string>
+    <string name="raw_ppg_guide_mean_ibi">• Ср. IBI и чистый SQI: средний межударный интервал (мс) и доля стабильных окон SQI без артефактов за время замера.</string>
     <string name="raw_ppg_guide_sqi_led">• SQI и зелёный свет: SQI оценивает совпадение зелёного и ИК-каналов (≥ 0.85 — стабильно). ИК-излучение (940 нм) невидимо глазом, но работает в фоне для подавления артефактов движения.</string>
     <string name="raw_ppg_stop_and_settle">Остановить и сохранить</string>
     <string name="raw_ppg_done">Готово</string>
+    <!-- Raw PPG Red + IR optical SpO₂ spot check -->
+    <string name="raw_spo2_entry_button">Raw SpO₂ (Красный + ИК) · Оптический замер</string>
+    <string name="raw_spo2_dialog_title">Оптический замер SpO₂</string>
+    <string name="raw_spo2_dialog_subtitle">Красный + ИК PPG · Коэффициент R и SQI</string>
+    <string name="raw_spo2_calibration_desc">Смещение калибровки</string>
+    <string name="raw_spo2_locking_title">Переключение на Красный + ИК и захват…</string>
+    <string name="raw_spo2_signal_good">Синхронизация Красный–ИК · Расчёт SpO₂</string>
+    <string name="raw_spo2_summary_unavailable">Не удалось запустить поток Красный + ИК (кольцо занято или отключено)</string>
+    <string name="raw_spo2_summary_insufficient">Недостаточно устойчивого сигнала Красный + ИК (нужно ≥ 2 чистых окна с SQI ≥ 0.85 и ИК PI ≥ 0.16%); слегка прижмите кольцо к пальцу и повторите</string>
+    <string name="raw_spo2_summary_saved">Измерение завершено — оптический SpO₂ сохранён (светодиоды возвращены в Зелёный + ИК)</string>
+    <string name="raw_spo2_summary_done">Измерение завершено (чистых окон: %1$d)</string>
+    <string name="raw_spo2_waveform_title">Фильтрованный PPG (5 с · Красный и ИК)</string>
+    <string name="raw_spo2_windows_count">%1$d чист. окон</string>
+    <string name="raw_spo2_waiting_waveform">Ожидание сигнала Красный + ИК…</string>
+    <string name="raw_spo2_metric_spo2">Опт. SpO₂</string>
+    <string name="raw_spo2_badge_uncalibrated">Без калибр.</string>
+    <string name="raw_spo2_badge_calibrated">Калиброван</string>
+    <string name="raw_spo2_metric_ratio_r">Коэфф. R</string>
+    <string name="raw_spo2_metric_ratio_r_hint">(AC/DC) кр/ик</string>
+    <string name="raw_spo2_metric_ir_pi">ИК PI</string>
+    <string name="raw_spo2_metric_red_pi">Красн. PI</string>
+    <string name="raw_spo2_metric_pi_hint">Перфузия</string>
+    <string name="raw_spo2_metric_offset">Поправка</string>
+    <string name="raw_spo2_metric_offset_hint">Смещение</string>
+    <string name="raw_spo2_calibration_title">Дополнительная калибровка по эталону</string>
+    <string name="raw_spo2_calibration_hint">Без пальчикового пульсоксиметра оставьте 0.0%. При сравнении с эталоном позже можно задать поправку здесь.</string>
+    <string name="raw_spo2_calibration_reset">Сброс 0.0%</string>
+    <string name="raw_spo2_guide_title">Справка по оптическому SpO₂</string>
+    <string name="raw_spo2_guide_principle">• Коэффициент R и PI: расчёт насыщения кислородом по отношению AC/DC отфильтрованных красного и ИК каналов в 4-секундных окнах (SQI ≥ 0.85).</string>
+    <string name="raw_spo2_guide_uncalibrated">• Стандартная кривая: используется отражательная кривая (-45.06 R² + 30.35 R + 94.85) для оценки динамики; не предназначено для медицинской диагностики.</string>
+    <string name="raw_spo2_guide_restore">• Автовозврат светодиодов: после закрытия кольцо автоматически возвращается в режим Зелёный + ИК, чтобы не мешать замеру ЧСС и ВСР.</string>
+    <string name="raw_spo2_summary_uncalibrated_not_saved">Завершено — некалиброванная оценка (не сохранено в Показатели; задайте поправку для автосохранения)</string>
+    <string name="raw_spo2_save_anyway">Сохранить некалиброванный результат</string>
+    <string name="raw_spo2_low_perfusion_hint">Низкая перфузия ИК (&lt; 0,20%) — слегка прижмите кольцо большим пальцем к пальцу для более точного сигнала.</string>
+    <string name="raw_spo2_loose_fit_status">Слабый контакт (ИК PI &lt; 0,16%) · Слегка прижмите кольцо к пальцу</string>
+    <string name="raw_spo2_calibration_quick_label">Быстрое выравнивание по эталонному SpO₂:</string>
+    <string name="raw_spo2_calibration_align">Задать %1$d%%</string>
+    <string name="raw_spo2_duration_hint">Более долгий замер сглаживает колебания и удобнее для калибровки</string>
+
+    <!-- Readiness, Skin Temp Δ°C Baseline & Symptom Radar -->
+    <string name="readiness_title">Готовность</string>
+    <string name="readiness_tier_optimal">Отлично</string>
+    <string name="readiness_tier_good">Хорошо</string>
+    <string name="readiness_tier_fair">Умеренно</string>
+    <string name="readiness_tier_attention">Нужен отдых</string>
+    <string name="readiness_calibrating">Калибровка</string>
+    <string name="readiness_temp_delta_label">Темп. Δ</string>
+    <string name="readiness_temp_baseline_calibrating">База %1$d/%2$dд</string>
+    <string name="readiness_temp_trend_title">Δ°C кожи (от базы %1$.1f°C)</string>
+    <string name="readiness_contrib_rhr">Пульс покоя</string>
+    <string name="readiness_contrib_hrv">Баланс ВСР</string>
+    <string name="readiness_contrib_temp">Темп. кожи Δ</string>
+    <string name="readiness_contrib_sleep">Качество сна</string>
+    <string name="readiness_contrib_activity">Вчерашняя нагрузка</string>
+    <string name="radar_no_signs">Радар симптомов · Без признаков нагрузки</string>
+    <string name="radar_calibrating">Радар симптомов · Сбор базовой линии</string>
+    <string name="radar_minor_signs">Радар симптомов · Лёгкие признаки нагрузки</string>
+    <string name="radar_major_signs">Радар симптомов · Выраженные признаки нагрузки</string>
+    <string name="radar_banner_minor_body">Некоторые показатели отклоняются от вашей личной нормы. Снизьте нагрузку и выспитесь.</string>
+    <string name="radar_banner_major_body">Сразу несколько показателей заметно отклоняются от нормы. Сегодня лучше сосредоточиться на восстановлении.</string>
+    <string name="radar_disclaimer">Индикатор трендов самочувствия — не медицинский диагноз.</string>
+    <string name="radar_sig_temp">Кожа %1$+.1f°C</string>
+    <string name="radar_sig_rhr">ЧСС покоя %1$+.0f уд/м</string>
+    <string name="radar_sig_hrv">ВСР %1$.0f%%</string>
+    <string name="radar_sig_resp">Дыхание %1$+.1f/мин</string>
+
+    <!-- Raw PPG On-Device Respiratory Rate -->
+    <string name="raw_ppg_metric_resp">Дыхание</string>
+    <string name="raw_ppg_metric_resp_hint">RSA + ИК (~15 с+)</string>
+    <string name="raw_ppg_unit_brpm">вд/мин</string>
+    <string name="raw_ppg_guide_resp">• Частота дыхания (вд/мин): вычисляется на устройстве по модуляции интервалов ЧСС (RSA) и ИК-базовой линии (0,12–0,45 Гц). Требуется ≥15 с спокойного дыхания (точнее в режиме 60 с).</string>
+
+    <!-- 100 Hz PPG Vascular / Pulse-Wave Morphology -->
+    <string name="raw_vascular_entry_button">100 Гц пульсовая волна и эластичность (экспер.)</string>
+    <string name="raw_vascular_title">Анализ пульсовой волны 100 Гц</string>
+    <string name="raw_vascular_subtitle">Временно переключает ФПГ на 100 Гц для анализа дикротической волны и возвращает 25 Гц при закрытии.</string>
+    <string name="raw_vascular_start">Начать 30 с (100 Гц)</string>
+    <string name="raw_vascular_stop">Стоп и вернуть 25 Гц</string>
+    <string name="raw_vascular_contour_title">Усреднённый контур (%1$d чистых ударов)</string>
+    <string name="raw_vascular_contour_waiting">Сбор чистых ударов 100 Гц (нужно ≥6)…</string>
+    <string name="raw_vascular_metric_si">Индекс жёсткости SI</string>
+    <string name="raw_vascular_metric_ri">Индекс отраж. RI</string>
+    <string name="raw_vascular_metric_dt">Задержка ΔT</string>
+    <string name="raw_vascular_metric_ba">APG b/a</string>
+    <string name="raw_vascular_age_title">Оценка тренда сосудов</string>
+    <string name="raw_vascular_age_value">%1$d лет (%2$+d к возрасту)</string>
+    <string name="raw_vascular_tier_elastic">Эластичные</string>
+    <string name="raw_vascular_tier_normal">В норме</string>
+    <string name="raw_vascular_tier_stiff">Тренд к жёсткости</string>
+    <string name="raw_vascular_ref_height_note">Используется рост 1,70 м по умолчанию — укажите рост и возраст в Профиле для точного расчёта SI.</string>
+    <string name="raw_vascular_disclaimer">Оптический тренд формы пульсовой волны — не заменяет тонометр и клинический анализ PWV.</string>
+
+    <!-- Overnight Sleep Breathing Stability (ODI-3 / ODI-4) -->
+    <string name="sleep_breathing_title">Стабильность дыхания</string>
+    <string name="sleep_breathing_optimal">Стабильно</string>
+    <string name="sleep_breathing_mild">Лёгкие колебания</string>
+    <string name="sleep_breathing_elevated">Частые колебания</string>
+    <string name="sleep_breathing_odi3">ИД-3</string>
+    <string name="sleep_breathing_min_spo2">Мин. SpO₂</string>
+    <string name="sleep_breathing_avg_spo2">Сред. SpO₂</string>
+    <string name="sleep_breathing_resp_avg">Дыхание ночью</string>
+    <string name="sleep_breathing_footer">По %1$d ночным замерам SpO₂ (%2$d спадов ≥3%%). Индикатор самочувствия — не диагноз апноэ сна.</string>
+
+    <!-- Cardio Fitness / VO₂ Max Estimator -->
+    <string name="vo2_card_title">Кардиовыносливость (VO₂ max)</string>
+    <string name="vo2_tier_superior">Превосходно</string>
+    <string name="vo2_tier_excellent">Отлично</string>
+    <string name="vo2_tier_good">Хорошо</string>
+    <string name="vo2_tier_fair">Средне</string>
+    <string name="vo2_tier_low">Нужен фокус</string>
+    <string name="vo2_method_workout">Оценка по %1$d пробежкам/прогулкам (темп + ЧСС)</string>
+    <string name="vo2_method_ring">Синхронизировано с кольца</string>
+    <string name="vo2_method_rhr">Оценка по ЧСС покоя (запишите пробежку/ходьбу ≥10 мин для калибровки по темпу)</string>
+
+    <!-- Menstrual Cycle & BBT Ovulation Tracker -->
+    <string name="cycle_title">Цикл и базальная температура</string>
+    <string name="cycle_settings_on">Вкл</string>
+    <string name="cycle_settings_off">Выкл</string>
+    <string name="cycle_enable_toggle">Показывать карточку цикла на экране «Сегодня»</string>
+    <string name="cycle_day_label">День цикла %1$d</string>
+    <string name="cycle_phase_menstrual">Менструация</string>
+    <string name="cycle_phase_follicular">Фолликулярная</string>
+    <string name="cycle_phase_fertile">Фертильное окно</string>
+    <string name="cycle_phase_ovulation">Ожид. овуляция</string>
+    <string name="cycle_phase_luteal">Лютеиновая</string>
+    <string name="cycle_bbt_confirmed">Сдвиг БТ подтверждён (+%1$.2f°C)</string>
+    <string name="cycle_bbt_watching">Отслеживание ночной темп. для сдвига 3-из-6</string>
+    <string name="cycle_next_period">Следующий цикл: %1$s (через %2$d дн.)</string>
+    <string name="cycle_next_period_due">Цикл ожидается около %1$s</string>
+    <string name="cycle_fertile_range">Фертильное окно: %1$s – %2$s</string>
+    <string name="cycle_no_period_logged">Отметьте дату начала последних месячных для прогноза фаз и овуляции по БТ.</string>
+    <string name="cycle_log_today">Отметить начало сегодня</string>
+    <string name="cycle_log_days_ago">%1$d дн. назад</string>
+    <string name="cycle_length_label">Обычная длина цикла: %1$d дн.</string>
+    <string name="cycle_logged_starts">Записанные начала цикла</string>
+    <string name="cycle_disclaimer">Только для наблюдения за трендами цикла — не предназначено для контрацепции или медицины.</string>
+
+    <!-- Raw PPG & SpO2 Sample Rate Selector (25 Hz / 100 Hz) -->
+    <string name="raw_ppg_rate_label">Частота опроса</string>
+    <string name="raw_ppg_rate_hint_hrv">100 Гц повышает точность ВСР · Активно: %1$d Гц</string>
+    <string name="raw_ppg_rate_hint_spo2">25 Гц рекомендуется (меньше шума) · Активно: %1$d Гц</string>
+    <string name="raw_ppg_rate_option">%1$d Гц</string>
+    <string name="raw_ppg_status_ready">Готово</string>
+    <string name="raw_ppg_ready_title">Готово к измерению</string>
+    <string name="raw_ppg_ready_subtitle">Выберите длительность и частоту, держите руку неподвижно и нажмите «Начать».</string>
+    <string name="raw_spo2_ready_subtitle">Плотно наденьте кольцо на палец и нажмите «Начать», чтобы включить красный светодиод. Увидев красное свечение, слегка прижмите кольцо большим пальцем и прикройте красный свет другим пальцем (ориентир ИК PI ≥ 0,20%), затем нажмите «Сбросить таймер» для чистого замера.</string>
+    <string name="raw_spo2_restart_timer">Сбросить таймер</string>
+    <string name="raw_ppg_start_measurement">Начать измерение</string>
+    <string name="raw_ppg_measure_again">Измерить снова</string>
 </resources>

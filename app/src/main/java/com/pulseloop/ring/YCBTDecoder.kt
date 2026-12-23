@@ -14,10 +14,10 @@ class YCBTDecoder {
             YCBTGroup.REAL -> decodeRealStream(frame, now)
             YCBTGroup.DEV_CONTROL -> decodeDevControlPush(frame.cmd, payload = frame.payload, now = now)
             YCBTGroup.GET -> decodeGetReply(frame)
-            YCBTGroup.APP_CONTROL -> if (frame.cmd == YCBTCommand.LIVE_MEASUREMENT) {
-                decodeMeasurementStartReply(frame.payload, startedMode = startedMode)
-            } else {
-                listOf(RingDecodedEvent.CommandAck(commandId = frame.cmd.toUByte()))
+            YCBTGroup.APP_CONTROL -> when (frame.cmd) {
+                YCBTCommand.LIVE_MEASUREMENT -> decodeMeasurementStartReply(frame.payload, startedMode = startedMode)
+                YCBTCommand.ECG_PPG_STATUS -> decodeEcgPpgStatus(frame.payload, now = now)
+                else -> listOf(RingDecodedEvent.CommandAck(commandId = frame.cmd.toUByte()))
             }
             YCBTGroup.SETTING -> if (frame.cmd == YCBTSettingKey.SET_TIME) {
                 listOf(RingDecodedEvent.TimeSyncAck(_timestamp = now))
@@ -26,6 +26,22 @@ class YCBTDecoder {
             }
             else -> listOf(RingDecodedEvent.CommandAck(commandId = frame.cmd.toUByte()))
         }
+    }
+
+    /**
+     * `03 14` (`AppECGPPGStatus` = 788, `DataUnpack.unpackAppEcgPpgStatus`):
+     * `payload[0]` = EcgStatus (0=good, 1=off, 2=fault),
+     * `payload[1]` = PPGStatus (0=worn, 1=not worn, 2=fault).
+     */
+    private fun decodeEcgPpgStatus(p: ByteArray, now: Instant): List<RingDecodedEvent> {
+        if (p.size < 2) return listOf(RingDecodedEvent.CommandAck(commandId = YCBTCommand.ECG_PPG_STATUS.toUByte()))
+        return listOf(
+            RingDecodedEvent.PpgWearStatus(
+                ecgStatus = p[0].toInt() and 0xFF,
+                ppgStatus = p[1].toInt() and 0xFF,
+                _timestamp = now,
+            )
+        )
     }
 
     private fun decodeMeasurementStartReply(payload: ByteArray, startedMode: Int?): List<RingDecodedEvent> {

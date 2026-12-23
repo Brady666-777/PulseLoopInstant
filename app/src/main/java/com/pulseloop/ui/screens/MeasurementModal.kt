@@ -139,6 +139,8 @@ fun MeasurementModal(
                             stringResource(R.string.vitals_fail_disconnected)
                         coordinator?.measureNotWorn == true ->
                             stringResource(R.string.vitals_fail_not_worn)
+                        coordinator?.measureWeakSignal == true ->
+                            stringResource(R.string.vitals_fail_weak_signal)
                         else ->
                             stringResource(R.string.measure_failed)
                     },

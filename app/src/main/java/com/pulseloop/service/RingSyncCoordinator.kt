@@ -95,6 +95,10 @@ class RingSyncCoordinator(
      *  reading (seen on real hardware, issue #29) can't turn a success into "not worn". */
     @Volatile var measureNotWorn: Boolean = false
         private set
+    /** True when a spot SpO₂ measurement hit its early timeout window with no valid reading
+     *  (e.g. YCBT stopped at 28 s before the firmware's 35 s / 45 s synthetic fallback). */
+    @Volatile var measureWeakSignal: Boolean = false
+        private set
     @Volatile var measureDisconnected: Boolean = false
         private set
     val crpSpotController: CRPSpotController by lazy {
@@ -213,10 +217,9 @@ class RingSyncCoordinator(
     /**
      * The countdown for one leg run on its own (issue #66).
      *
-     * The two legs have almost nothing in common on a YCBT ring — heart rate runs to 45 s and the
-     * ring self-terminates around 35, blood oxygen runs to 75 s and produces its first sample at
-     * t+13 — so a single number for both is a promise the app can't keep either way. Each is this
-     * ring's own ceiling plus the same one-off start-up allowance [spotMeasureSeconds] adds.
+     * Each leg uses this ring's own ceiling (e.g. YCBT HR 45 s; YCBT SpO₂ 28 s early cutoff before
+     * the firmware's 35 s / 45 s timeout fallback) plus the same one-off start-up allowance
+     * [spotMeasureSeconds] adds.
      */
     val heartRateMeasureSeconds: Int get() = hrMeasureSeconds.toInt() + 3
     val spo2OnlyMeasureSeconds: Int
@@ -709,6 +712,7 @@ class RingSyncCoordinator(
         // measurement keeps the last reading on screen until a fresh one replaces it.
         hrNoReadingReported = false
         measureNotWorn = false
+        measureWeakSignal = false
         measureDisconnected = false
 
         if (client.state.value.activeDeviceType == RingDeviceType.CRP) {
@@ -802,6 +806,7 @@ class RingSyncCoordinator(
         latestSpO2Value = null
         spo2NoReadingReported = false
         measureNotWorn = false
+        measureWeakSignal = false
         measureDisconnected = false
 
         if (client.state.value.activeDeviceType == RingDeviceType.CRP) {
@@ -848,10 +853,14 @@ class RingSyncCoordinator(
         var completedByRing = false   // see measureHR — the ring's verdict on THIS run owns the row
         try {
             result = if (engine?.signalsMeasurementCompletion == true) {
-                // The ring will say when it is done, so collect the whole run and settle it
-                // (issue #59 RC-1). Returning the first plausible sample handed back a reading
-                // taken 37 s before the ring finished, with nine better ones still to come.
-                settleSpO2(spotToken).also { completedByRing = it.completedByRing }.value
+                // Collect samples up to the engine's ceiling (YCBT cuts off at 28 s, before the
+                // firmware's 35 s / 45 s timeout fallback). If no valid reading arrives within the
+                // window, stop early and flag weak signal rather than saving a fallback value.
+                val run = settleSpO2(spotToken)
+                completedByRing = run.completedByRing
+                if (run.disconnected) measureDisconnected = true
+                if (run.timedOutWeakSignal) measureWeakSignal = true
+                run.value
             } else {
                 // No completion signal: the first plausible value is all we will ever be sure of,
                 // and waiting out the window past it buys nothing. Abort early when the ring
@@ -946,6 +955,7 @@ class RingSyncCoordinator(
         if (workoutHRActive) return null
         setVitalState(vital, MeasureState.MEASURING)
         measureNotWorn = false
+        measureWeakSignal = false
         measureDisconnected = false
         spotVitalNoReading = null
         spotVitalWindow.begin(vital)
@@ -1009,23 +1019,14 @@ class RingSyncCoordinator(
      * Mirrors the HR leg's structure: sample the window in 0.5 s steps, break out only where
      * continuing is pointless, and report a value only when the leg was not aborted.
      */
-    private suspend fun settleSpO2(spotToken: SpotMeasurementGate.Token): SettledRun {
-        var aborted = false
-        var completedByRing = false
-        val steps = (spo2MeasureSeconds * 2).toInt()   // 0.5s granularity
-        for (i in 0 until steps) {
-            if (spo2NoReadingReported || spot.isRejected(spotToken)) { aborted = true; break }
-            if (!isConnected) { aborted = true; break }
-            val completed = spot.completedSuccessfully(spotToken)
-            if (completed != null) { aborted = !completed; completedByRing = completed; break }
-            delay(500)
-        }
-        return SettledRun(if (aborted) null else spo2Window.settled, completedByRing)
-    }
-
-    /** A leg's outcome: the reading, and whether the ring itself ended the run successfully —
-     *  which is what decides whether the ring's history will carry its own copy of it. */
-    private data class SettledRun(val value: Int?, val completedByRing: Boolean)
+    private suspend fun settleSpO2(spotToken: SpotMeasurementGate.Token): SettledSpo2Run =
+        settleSpo2Window(
+            windowSeconds = spo2MeasureSeconds,
+            isAborted = { spo2NoReadingReported || spot.isRejected(spotToken) },
+            isConnected = { isConnected },
+            completedSuccessfully = { spot.completedSuccessfully(spotToken) },
+            settledValue = { spo2Window.settled },
+        )
 
     /**
      * Poll for the first value, giving up early when [abort] says continuing is pointless.
@@ -1278,5 +1279,68 @@ internal suspend fun loadPersistedUserProfile(
         metric = apiKeyStore?.resolvedUnitSystem != com.pulseloop.settings.UnitSystem.IMPERIAL,
         sex = profile.sex, age = profile.age,
         heightCm = profile.heightCm, weightKg = profile.weightKg,
+    )
+}
+
+/** Outcome of settling a completion-signalling SpO₂ leg (e.g. YCBT with 28 s early cutoff). */
+internal data class SettledSpo2Run(
+    val value: Int?,
+    val completedByRing: Boolean,
+    val timedOutWeakSignal: Boolean,
+    val disconnected: Boolean,
+)
+
+/**
+ * Pure coroutine settling loop for completion-signalling SpO₂ measurements (e.g. YCBT).
+ * Runs up to [windowSeconds] in [stepMs] ticks, breaking early on abort, disconnect, or ring
+ * completion. When the full window elapses without any plausible sample, marks
+ * [SettledSpo2Run.timedOutWeakSignal] so the caller stops the sensor early (before firmware's
+ * 35 s / 45 s synthetic fallback) and surfaces an adjust-fit / weak-signal message instead of
+ * persisting a fallback reading.
+ */
+internal suspend fun settleSpo2Window(
+    windowSeconds: Long,
+    isAborted: () -> Boolean,
+    isConnected: () -> Boolean,
+    completedSuccessfully: () -> Boolean?,
+    settledValue: () -> Int?,
+    stepMs: Long = 500L,
+): SettledSpo2Run {
+    val steps = ((windowSeconds * 1000L) / stepMs.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
+    for (i in 0 until steps) {
+        if (isAborted()) {
+            return SettledSpo2Run(
+                value = null,
+                completedByRing = false,
+                timedOutWeakSignal = false,
+                disconnected = false,
+            )
+        }
+        if (!isConnected()) {
+            return SettledSpo2Run(
+                value = null,
+                completedByRing = false,
+                timedOutWeakSignal = false,
+                disconnected = true,
+            )
+        }
+        val completed = completedSuccessfully()
+        if (completed != null) {
+            val settled = if (completed) settledValue() else null
+            return SettledSpo2Run(
+                value = settled,
+                completedByRing = completed,
+                timedOutWeakSignal = false,
+                disconnected = false,
+            )
+        }
+        delay(stepMs)
+    }
+    val settled = settledValue()
+    return SettledSpo2Run(
+        value = settled,
+        completedByRing = false,
+        timedOutWeakSignal = settled == null,
+        disconnected = false,
     )
 }

@@ -149,6 +149,10 @@ fun ActivityScreen(
 
         item { DailyActivitySummaryCard(state, units) }
 
+        state.vo2Max?.let { vo2 ->
+            item { CardioFitnessCard(vo2) }
+        }
+
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -924,3 +928,86 @@ private fun ActivityRecordsCard(
 
 /** How many activity records the list shows before asking (issue #70). */
 private const val ACTIVITY_RECORDS_PAGE_SIZE = 50
+
+@Composable
+private fun CardioFitnessCard(vo2: com.pulseloop.service.Vo2MaxEstimator.Vo2MaxResult) {
+    val tierColor = when (vo2.tier) {
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.SUPERIOR -> PulseColors.readiness
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.EXCELLENT -> PulseColors.success
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.GOOD -> PulseColors.info
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.FAIR -> PulseColors.warning
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.LOW -> PulseColors.danger
+    }
+    val tierLabel = when (vo2.tier) {
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.SUPERIOR -> stringResource(R.string.vo2_tier_superior)
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.EXCELLENT -> stringResource(R.string.vo2_tier_excellent)
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.GOOD -> stringResource(R.string.vo2_tier_good)
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.FAIR -> stringResource(R.string.vo2_tier_fair)
+        com.pulseloop.service.Vo2MaxEstimator.FitnessTier.LOW -> stringResource(R.string.vo2_tier_low)
+    }
+    val methodText = when (vo2.method) {
+        com.pulseloop.service.Vo2MaxEstimator.Method.WORKOUT_PACE_HR ->
+            stringResource(R.string.vo2_method_workout, vo2.qualifyingWorkouts)
+        com.pulseloop.service.Vo2MaxEstimator.Method.RING_REPORTED ->
+            stringResource(R.string.vo2_method_ring)
+        com.pulseloop.service.Vo2MaxEstimator.Method.RESTING_HR_RATIO ->
+            stringResource(R.string.vo2_method_rhr)
+    }
+
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PulseColors.card)
+            .border(1.dp, PulseColors.borderSubtle, shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.vo2_card_title),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PulseColors.textPrimary,
+            )
+            Text(
+                text = tierLabel,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tierColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tierColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = String.format(java.util.Locale.US, "%.1f", vo2.vo2Max),
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = tierColor,
+            )
+            Text(
+                text = "mL/kg/min",
+                fontSize = 12.sp,
+                color = PulseColors.textSecondary,
+                modifier = Modifier.padding(bottom = 5.dp),
+            )
+        }
+        Text(
+            text = methodText,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = PulseColors.textMuted,
+        )
+    }
+}

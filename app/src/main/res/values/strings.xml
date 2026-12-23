@@ -47,6 +47,7 @@
     <string name="vitals_caption_spo2_live">Keep still — live SpO₂: %1$d%%…</string>
     <string name="vitals_fail_disconnected">The ring disconnected during measurement.</string>
     <string name="vitals_fail_not_worn">The ring isn\'t detecting your finger. Put it on snugly, then try again.</string>
+    <string name="vitals_fail_weak_signal">Signal too weak — stopped early before timeout. Adjust ring fit and keep your hand still, then try again.</string>
     <string name="vitals_fail_generic">Couldn\'t get a steady reading. Keep the ring snug and your hand still, then try again.</string>
     <string name="vitals_done_hr">Heart rate measured: %1$d bpm · Saved</string>
     <string name="vitals_done_spo2">SpO₂ measured: %1$d%% · Saved</string>
@@ -1324,9 +1325,13 @@
     <string name="language_zh_cn">简体中文</string>
     <string name="language_russian">Русский</string>
     <!-- Raw PPG spot measurement -->
-    <string name="raw_ppg_entry_button">Raw PPG (30s) · Precision Pulse Check</string>
+    <string name="raw_ppg_entry_button">Raw PPG (30s / 60s) · Precision Pulse Check</string>
     <string name="raw_ppg_dialog_title">Raw PPG Precision Spot Check</string>
     <string name="raw_ppg_dialog_subtitle">25 Hz dual PPG · Sub-sample &amp; SQI</string>
+    <string name="raw_ppg_duration_label">Duration</string>
+    <string name="raw_ppg_duration_hint">Switch before lock-in · 60s captures more beats</string>
+    <string name="raw_ppg_duration_locked">Locked · %1$ds</string>
+    <string name="raw_ppg_duration_option">%1$ds</string>
     <string name="raw_ppg_seconds_remaining">%1$ds</string>
     <string name="raw_ppg_status_finished">Finished</string>
     <string name="raw_ppg_close_desc">Close</string>
@@ -1337,6 +1342,8 @@
     <string name="raw_ppg_signal_good">Good signal quality · Valid pulse tracking</string>
     <string name="raw_ppg_summary_no_ring">No connected YCBT ring detected</string>
     <string name="raw_ppg_summary_disconnected">Bluetooth disconnected before valid steady pulse was captured</string>
+    <string name="raw_ppg_summary_not_worn">Ring reported not worn — optical LED did not turn on. Wear it snugly with the inner sensor flush against your finger, then retry.</string>
+    <string name="raw_ppg_summary_sensor_fault">Ring reported an optical sensor fault. Clean the inner sensor window or restart the ring, then retry.</string>
     <string name="raw_ppg_summary_insufficient">Insufficient steady pulse (needs ≥ 6s lock &amp; SQI ≥ 0.85); not saved</string>
     <string name="raw_ppg_summary_saved">Measurement complete — steady-segment HR &amp; HRV saved</string>
     <string name="raw_ppg_summary_saved_hr_only">Measurement complete — HR saved (too few steady beats for HRV)</string>
@@ -1347,15 +1354,173 @@
     <string name="raw_ppg_metric_hr">Interp. HR</string>
     <string name="raw_ppg_metric_rmssd">RMSSD</string>
     <string name="raw_ppg_metric_sdnn">SDNN</string>
+    <string name="raw_ppg_metric_pnn50">pNN50</string>
+    <string name="raw_ppg_metric_mean_ibi">Mean IBI</string>
+    <string name="raw_ppg_metric_clean_coverage">Clean SQI</string>
     <string name="raw_ppg_metric_hr_hint">Avg BPM</string>
     <string name="raw_ppg_metric_rmssd_hint">Recovery · Vagal</string>
     <string name="raw_ppg_metric_sdnn_hint">Overall HRV</string>
+    <string name="raw_ppg_metric_pnn50_hint">Diff &gt; 50 ms</string>
+    <string name="raw_ppg_metric_mean_ibi_hint">Avg interval</string>
+    <string name="raw_ppg_metric_clean_coverage_hint">Valid windows</string>
+    <string name="raw_ppg_unit_percent">%</string>
     <string name="raw_ppg_info_desc">Metric guide</string>
     <string name="raw_ppg_guide_title">Metrics &amp; Sensor Guide</string>
     <string name="raw_ppg_guide_hr">• Interp. HR: Average beats per minute (bpm) from sub-sample parabolic peak interpolation on the 25 Hz green pulse wave.</string>
-    <string name="raw_ppg_guide_rmssd">• RMSSD: Root mean square of successive beat-to-beat differences (ms). Reflects parasympathetic (vagal) recovery — higher steady resting values generally mean better relaxation.</string>
-    <string name="raw_ppg_guide_sdnn">• SDNN: Standard deviation of all valid beat intervals (ms), reflecting overall autonomic variability. Saved to the main HRV log to stay consistent with the ring\'s built-in history.</string>
+    <string name="raw_ppg_guide_rmssd">• RMSSD: Root mean square of successive beat-to-beat differences (ms). Reflects parasympathetic (vagal) recovery and is saved as the primary short-term HRV metric.</string>
+    <string name="raw_ppg_guide_sdnn">• SDNN: Standard deviation of all valid beat intervals (ms), reflecting overall autonomic variability. Saved as the HRV fallback when RMSSD is unavailable.</string>
+    <string name="raw_ppg_guide_pnn50">• pNN50: Percentage of successive normal beat intervals differing by more than 50 ms (excluding breaks across motion artifacts or packet gaps).</string>
+    <string name="raw_ppg_guide_mean_ibi">• Mean IBI &amp; Clean SQI: Average inter-beat interval (ms) across valid beats, and the share of artifact-free SQI windows captured during the run.</string>
     <string name="raw_ppg_guide_sqi_led">• SQI &amp; Green LED: SQI scores Green–IR waveform correlation (≥ 0.85 = steady). 940 nm IR light is invisible to the naked eye but streams alongside green LED for motion filtering.</string>
     <string name="raw_ppg_stop_and_settle">Stop &amp; Save</string>
     <string name="raw_ppg_done">Done</string>
+    <!-- Raw PPG Red + IR optical SpO₂ spot check -->
+    <string name="raw_spo2_entry_button">Raw SpO₂ (Red + IR) · Optical Spot Check</string>
+    <string name="raw_spo2_dialog_title">Raw Optical SpO₂ Check</string>
+    <string name="raw_spo2_dialog_subtitle">Red + IR dual PPG · Ratio-of-Ratios &amp; SQI</string>
+    <string name="raw_spo2_calibration_desc">Calibration offset</string>
+    <string name="raw_spo2_locking_title">Switching to Red + IR &amp; locking signal…</string>
+    <string name="raw_spo2_signal_good">Good Red–IR lock · Computing optical SpO₂</string>
+    <string name="raw_spo2_summary_unavailable">Cannot start Red + IR stream (ring busy or disconnected)</string>
+    <string name="raw_spo2_summary_insufficient">Insufficient steady Red + IR signal (needs ≥ 2 clean windows with SQI ≥ 0.85 &amp; IR PI ≥ 0.16%); gently pinch the ring snugly onto your finger and retry</string>
+    <string name="raw_spo2_summary_saved">Measurement complete — optical SpO₂ saved (LED restored to Green + IR)</string>
+    <string name="raw_spo2_summary_done">Measurement complete (%1$d clean windows)</string>
+    <string name="raw_spo2_waveform_title">Live Filtered PPG (5s · Red &amp; IR BP)</string>
+    <string name="raw_spo2_windows_count">%1$d clean win</string>
+    <string name="raw_spo2_waiting_waveform">Waiting for Red + IR waveform…</string>
+    <string name="raw_spo2_metric_spo2">Optical SpO₂</string>
+    <string name="raw_spo2_badge_uncalibrated">Uncalibrated</string>
+    <string name="raw_spo2_badge_calibrated">Calibrated</string>
+    <string name="raw_spo2_metric_ratio_r">Ratio R</string>
+    <string name="raw_spo2_metric_ratio_r_hint">(AC/DC) red/ir</string>
+    <string name="raw_spo2_metric_ir_pi">IR PI</string>
+    <string name="raw_spo2_metric_red_pi">Red PI</string>
+    <string name="raw_spo2_metric_pi_hint">Perfusion</string>
+    <string name="raw_spo2_metric_offset">Offset</string>
+    <string name="raw_spo2_metric_offset_hint">User trim</string>
+    <string name="raw_spo2_calibration_title">Optional Reference Calibration Offset</string>
+    <string name="raw_spo2_calibration_hint">Leave at 0.0% without a finger pulse oximeter. If you compare side-by-side with a reference oximeter later, trim the offset here (saved locally).</string>
+    <string name="raw_spo2_calibration_reset">Reset 0.0%</string>
+    <string name="raw_spo2_guide_title">Optical SpO₂ &amp; Red/IR Guide</string>
+    <string name="raw_spo2_guide_principle">• Ratio R &amp; PI: Computes arterial oxygen saturation from simultaneous bandpass-filtered Red and IR AC/DC ratios across 4s sliding windows (SQI ≥ 0.85).</string>
+    <string name="raw_spo2_guide_uncalibrated">• Uncalibrated Curve: Uses the standard reflective oximetry curve (-45.06 R² + 30.35 R + 94.85). Best for relative trends unless calibrated against a reference oximeter; not for medical diagnosis.</string>
+    <string name="raw_spo2_guide_restore">• Automatic Restore: Closing or finishing automatically switches the ring LEDs back to default Green + IR so HR/HRV tracking stays unaffected.</string>
+    <string name="raw_spo2_summary_uncalibrated_not_saved">Complete — Uncalibrated optical estimate (not auto-saved to Vitals; set a reference offset to auto-save)</string>
+    <string name="raw_spo2_save_anyway">Save Uncalibrated Reading to History</string>
+    <string name="raw_spo2_low_perfusion_hint">Low IR perfusion (&lt; 0.20%) — please gently pinch the ring snugly onto your finger with your thumb.</string>
+    <string name="raw_spo2_loose_fit_status">Loose fit (IR PI &lt; 0.16%) · Gently pinch ring snugly</string>
+    <string name="raw_spo2_calibration_quick_label">Quick-align to reference SpO₂ (finger oximeter / resting baseline):</string>
+    <string name="raw_spo2_calibration_align">Align %1$d%%</string>
+    <string name="raw_spo2_duration_hint">Longer captures smooth fluctuations &amp; aid calibration</string>
+
+    <!-- Readiness, Skin Temp Δ°C Baseline & Symptom Radar -->
+    <string name="readiness_title">Readiness</string>
+    <string name="readiness_tier_optimal">Optimal</string>
+    <string name="readiness_tier_good">Good</string>
+    <string name="readiness_tier_fair">Fair</string>
+    <string name="readiness_tier_attention">Pay Attention</string>
+    <string name="readiness_calibrating">Calibrating</string>
+    <string name="readiness_temp_delta_label">Temp Δ</string>
+    <string name="readiness_temp_baseline_calibrating">Baseline %1$d/%2$dd</string>
+    <string name="readiness_temp_trend_title">Skin Temp Δ°C (vs %1$.1f°C baseline)</string>
+    <string name="readiness_contrib_rhr">Resting HR</string>
+    <string name="readiness_contrib_hrv">HRV Balance</string>
+    <string name="readiness_contrib_temp">Skin Temp Δ</string>
+    <string name="readiness_contrib_sleep">Sleep Quality</string>
+    <string name="readiness_contrib_activity">Previous Load</string>
+    <string name="radar_no_signs">Symptom Radar · No strain signs</string>
+    <string name="radar_calibrating">Symptom Radar · Learning baseline</string>
+    <string name="radar_minor_signs">Symptom Radar · Minor strain signs</string>
+    <string name="radar_major_signs">Symptom Radar · Major strain signs</string>
+    <string name="radar_banner_minor_body">Early physiological strain signs detected relative to your personal baseline. Consider lighter load and extra rest.</string>
+    <string name="radar_banner_major_body">Multiple metrics are notably off your personal baseline. Prioritize rest and recovery today.</string>
+    <string name="radar_disclaimer">Wellness trend indicator — not a medical diagnosis.</string>
+    <string name="radar_sig_temp">Skin Temp %1$+.1f°C</string>
+    <string name="radar_sig_rhr">RHR %1$+.0f bpm</string>
+    <string name="radar_sig_hrv">HRV %1$.0f%%</string>
+    <string name="radar_sig_resp">Resp %1$+.1f/min</string>
+
+    <!-- Raw PPG On-Device Respiratory Rate -->
+    <string name="raw_ppg_metric_resp">Resp Rate</string>
+    <string name="raw_ppg_metric_resp_hint">RSA + PPG (~15s+)</string>
+    <string name="raw_ppg_unit_brpm">br/min</string>
+    <string name="raw_ppg_guide_resp">• Resp Rate (br/min): Extracted on-device from 0.12–0.45 Hz breathing modulation in beat intervals (RSA) and IR baseline (RIIV). Requires ≥15 s of calm breathing; best in 60s mode.</string>
+
+    <!-- 100 Hz PPG Vascular / Pulse-Wave Morphology -->
+    <string name="raw_vascular_entry_button">100 Hz Pulse-Wave Vascular Check (Experimental)</string>
+    <string name="raw_vascular_title">100 Hz Vascular Pulse Wave</string>
+    <string name="raw_vascular_subtitle">Switches ring PPG to 100 Hz temporarily, extracts systolic/dicrotic contour, and restores 25 Hz on exit.</string>
+    <string name="raw_vascular_start">Start 30s 100 Hz Check</string>
+    <string name="raw_vascular_stop">Stop &amp; Restore 25 Hz</string>
+    <string name="raw_vascular_contour_title">Ensemble Pulse Contour (%1$d clean beats)</string>
+    <string name="raw_vascular_contour_waiting">Collecting clean 100 Hz beats (need ≥6)…</string>
+    <string name="raw_vascular_metric_si">Stiffness (SI)</string>
+    <string name="raw_vascular_metric_ri">Reflection (RI)</string>
+    <string name="raw_vascular_metric_dt">Peak ΔT</string>
+    <string name="raw_vascular_metric_ba">APG b/a</string>
+    <string name="raw_vascular_age_title">Estimated Vascular Trend</string>
+    <string name="raw_vascular_age_value">%1$d yrs (%2$+d vs age)</string>
+    <string name="raw_vascular_tier_elastic">Elastic</string>
+    <string name="raw_vascular_tier_normal">Typical</string>
+    <string name="raw_vascular_tier_stiff">Stiffer Trend</string>
+    <string name="raw_vascular_ref_height_note">Using 1.70 m reference height — set height &amp; age in Profile for personalized SI and vascular age.</string>
+    <string name="raw_vascular_disclaimer">Optical PPG waveform trend only — cannot replace a blood pressure cuff or clinical PWV test.</string>
+
+    <!-- Overnight Sleep Breathing Stability (ODI-3 / ODI-4) -->
+    <string name="sleep_breathing_title">Breathing Stability</string>
+    <string name="sleep_breathing_optimal">Optimal</string>
+    <string name="sleep_breathing_mild">Mild Variations</string>
+    <string name="sleep_breathing_elevated">Elevated Variations</string>
+    <string name="sleep_breathing_odi3">ODI-3</string>
+    <string name="sleep_breathing_min_spo2">Lowest SpO₂</string>
+    <string name="sleep_breathing_avg_spo2">Avg SpO₂</string>
+    <string name="sleep_breathing_resp_avg">Night Resp</string>
+    <string name="sleep_breathing_footer">Based on %1$d overnight SpO₂ readings (%2$d ≥3%% dips). Wellness screening trend only — not a sleep apnea diagnosis.</string>
+
+    <!-- Cardio Fitness / VO₂ Max Estimator -->
+    <string name="vo2_card_title">Cardio Fitness (VO₂ Max)</string>
+    <string name="vo2_tier_superior">Superior</string>
+    <string name="vo2_tier_excellent">Excellent</string>
+    <string name="vo2_tier_good">Good</string>
+    <string name="vo2_tier_fair">Fair</string>
+    <string name="vo2_tier_low">Needs Focus</string>
+    <string name="vo2_method_workout">Estimated from %1$d run/walk workout(s) (pace + HR)</string>
+    <string name="vo2_method_ring">Synced from ring hardware</string>
+    <string name="vo2_method_rhr">Estimated from resting HR ratio (log a ≥10 min outdoor run/walk for pace-calibrated accuracy)</string>
+
+    <!-- Menstrual Cycle & BBT Ovulation Tracker -->
+    <string name="cycle_title">Cycle &amp; BBT Tracking</string>
+    <string name="cycle_settings_on">On</string>
+    <string name="cycle_settings_off">Off</string>
+    <string name="cycle_enable_toggle">Show Cycle &amp; BBT Card on Today</string>
+    <string name="cycle_day_label">Cycle Day %1$d</string>
+    <string name="cycle_phase_menstrual">Menstrual</string>
+    <string name="cycle_phase_follicular">Follicular</string>
+    <string name="cycle_phase_fertile">Fertile Window</string>
+    <string name="cycle_phase_ovulation">Est. Ovulation</string>
+    <string name="cycle_phase_luteal">Luteal</string>
+    <string name="cycle_bbt_confirmed">BBT shift confirmed (+%1$.2f°C)</string>
+    <string name="cycle_bbt_watching">Watching overnight temp for 3-over-6 shift</string>
+    <string name="cycle_next_period">Next period: %1$s (%2$d d)</string>
+    <string name="cycle_next_period_due">Period expected around %1$s</string>
+    <string name="cycle_fertile_range">Fertile window: %1$s – %2$s</string>
+    <string name="cycle_no_period_logged">Log your last period start date to enable phase &amp; BBT ovulation tracking.</string>
+    <string name="cycle_log_today">Log Period Start Today</string>
+    <string name="cycle_log_days_ago">%1$d days ago</string>
+    <string name="cycle_length_label">Typical cycle length: %1$d days</string>
+    <string name="cycle_logged_starts">Logged period starts</string>
+    <string name="cycle_disclaimer">Cycle &amp; skin temperature trend awareness only — not for contraception or medical fertility decisions.</string>
+
+    <!-- Raw PPG & SpO2 Sample Rate Selector (25 Hz / 100 Hz) -->
+    <string name="raw_ppg_rate_label">Sample Rate</string>
+    <string name="raw_ppg_rate_hint_hrv">100 Hz improves HRV/IBI precision · Active: %1$d Hz</string>
+    <string name="raw_ppg_rate_hint_spo2">25 Hz recommended for lower noise · Active: %1$d Hz</string>
+    <string name="raw_ppg_rate_option">%1$d Hz</string>
+    <string name="raw_ppg_status_ready">Ready</string>
+    <string name="raw_ppg_ready_title">Ready to measure</string>
+    <string name="raw_ppg_ready_subtitle">Choose duration and sample rate, keep your hand still, then tap Start.</string>
+    <string name="raw_spo2_ready_subtitle">Wear the ring snugly on your finger and tap Start to turn on the red LED. Once you see the red glow, gently pinch the ring snugly with your thumb and cover the red light area with your other finger (aim for IR PI ≥ 0.20%), then tap Restart Timer for a clean capture.</string>
+    <string name="raw_spo2_restart_timer">Restart Timer</string>
+    <string name="raw_ppg_start_measurement">Start Measurement</string>
+    <string name="raw_ppg_measure_again">Measure Again</string>
 </resources>
